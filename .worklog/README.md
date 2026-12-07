@@ -35,46 +35,62 @@ The first command should list the commits for that decision. The second should s
 
 | | |
 |---|---|
-| Stack you built in | |
-| Interface (API, CLI, UI, other) | |
-| Coding agent(s) and model(s) | |
-| LLM used in the agent feature | |
-| Extensions built, if any | |
+| Stack you built in | Rust |
+| Interface (API, CLI, UI, other) | Web UI (server-rendered) with a JSON API alongside |
+| Coding agent(s) and model(s) | Claude Code (Claude Fable 5.2) |
+| LLM used in the agent feature | Claude (Anthropic Messages API) |
+| Extensions built, if any | Time tracker with pace projection (planned) |
 
 ## Decisions
 
-Copy the block below once per decision.
+### D1. Build in Rust
 
-### D1. Title of the decision
+- **When:** day 4
+- **Area:** architecture
+- **Context:** my distance tier offered more than one stack; I had to pick one I don't know and ship in the time left.
+- **Options considered:** Rust; the other stack on my dashboard.
+- **Choice:** Rust.
+- **Why:** the type system fits the problem (levels, statuses and goals are closed sets, ids must not mix), and the compiler catches agent mistakes early. Trade-off: slower start, toolchain had to be installed first.
+- **Agent's role:** I chose the stack. The agent proposed the module split (pure domain, then web, storage, LLM) and wrote the domain core with tests; I approved the plan before any code.
+- **Commits:** see `git log --grep="Decision: D1"`
+- **Looking back:** to fill in at the end.
 
-- **When:** day 1, 2, 3, 4 or 5
-- **Area:** for example architecture, data, testing, tooling, interface, agent setup
-- **Context:** what problem or question you faced
-- **Options considered:** the alternatives you weighed, at least two
-- **Choice:** what you went with
-- **Why:** the reasons, including trade-offs you accepted
-- **Agent's role:** what you asked your coding agent to do here, and where you steered, corrected or overruled it
-- **Commits:** short hashes of the commits tagged `Decision: D1`, filled in as you go
-- **Looking back:** would you decide the same way? What would you change with more time?
+### D2. Server-rendered web UI with axum, askama and htmx
 
----
+- **When:** day 4
+- **Area:** interface
+- **Context:** any interface is allowed; the demo is a 3-minute screen recording that must show five capabilities.
+- **Options considered:** CLI with clap; JSON API plus a hand-written JS page; a Rust WASM frontend; server-rendered HTML with htmx.
+- **Choice:** axum handlers rendering askama templates, htmx for partial updates, JSON routes alongside.
+- **Why:** a UI shows the path and its changes better than terminal output, and this keeps all logic in the scored stack in one binary. Trade-off: more to learn than a CLI. The agent recommended CLI first; I overruled it for the demo value.
+- **Agent's role:** laid out the options with trade-offs and checked current axum and askama docs (askama dropped its axum integration crate, so templates render to a string and are wrapped in `Html`).
+- **Commits:** see `git log --grep="Decision: D2"`
+- **Looking back:** to fill in at the end.
 
-### Example
+### D3. Keep the domain pure and model it with newtypes and enums
 
-*Delete this example before you submit.*
+- **When:** day 4
+- **Area:** architecture
+- **Context:** gap analysis, path ordering and replanning are the core logic and must be testable without a server, database or LLM.
+- **Options considered:** logic inside web handlers; a `domain` module with no I/O that everything else depends on.
+- **Choice:** `src/domain/` with a `SkillId` newtype, `Level`/`StepStatus`/`GoalKind`/`GapReason` enums and `thiserror` error enums. The skill tree gives the ordering: a parent is a prerequisite of its children.
+- **Why:** invalid states don't compile, and unit tests run in milliseconds. Trade-off: mapping code between domain types and storage rows later.
+- **Agent's role:** wrote the module and tests; I set the rule that parents count as prerequisites and that users can remove them from the gap.
+- **Commits:** see `git log --grep="Decision: D3"`
+- **Looking back:** to fill in at the end.
 
-### D1. Use one shared formatter config instead of editor defaults
+### D4. Fallback first for every agent feature
 
-- **When:** day 1
-- **Area:** tooling
-- **Context:** files written by the agent and by me were formatted differently, which made diffs noisy.
-- **Options considered:** rely on editor defaults; add a formatter with a config file in the repo.
-- **Choice:** a formatter with a config file, run before every commit.
-- **Why:** clean diffs make the agent's changes easier to review. Trade-off: one extra setup step.
-- **Agent's role:** I asked the agent to add the config and reformat the repo, then checked that only whitespace changed.
-- **Commits:** `a1b2c3d`, `e4f5a6b`
-- **Looking back:** same choice. I'd set it up before the first commit next time.
+- **When:** day 4
+- **Area:** agent feature
+- **Context:** judges score how the agent feature behaves when an LLM call fails.
+- **Options considered:** build LLM features first and add error handling after; build each feature's deterministic version first and let the LLM improve on it behind a trait.
+- **Choice:** deterministic version first. Each LLM call goes through one `LlmClient` trait, its output is validated against the skill graph, and the UI labels which source answered.
+- **Why:** the app works end to end with no key and no network, so a failed call degrades the answer instead of breaking the flow. Trade-off: every feature is written twice.
+- **Agent's role:** proposed the approach; I added the scope (goal mapper, personalised steps, progress assessor, replan explainer) and a time tracker.
+- **Commits:** see `git log --grep="Decision: D4"`
+- **Looking back:** to fill in at the end.
 
 ## Anything else
 
-Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
+Started on day 4 of 5, so scope is cut to fit.
