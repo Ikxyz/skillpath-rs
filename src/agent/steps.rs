@@ -9,13 +9,17 @@ use crate::domain::{Learner, Level, SkillGraph, SkillId};
 use crate::llm::{self, LlmClient, LlmError, Prompt};
 
 const MAX_ACTIVITIES: usize = 4;
+// Four plans take about 12s live; the whole path would run into the request timeout.
+const STEPS_PER_CALL: usize = 4;
+// The live API sometimes answers with an empty stub; a second ask usually gets real plans.
+const ATTEMPTS: u32 = 2;
 
 const SYSTEM: &str = "You plan learning steps for a software developer. \
 For each step, write 3 concrete activities that build on what this developer already knows: \
 name the skill they can transfer from and what is different. \
 Each activity is one sentence that starts with a verb. \
 Add a one-sentence rationale for why the step sits where it does. \
-Only use the skill ids you are given.";
+Return exactly one entry per listed step, with skill_id set to that step's skill_id number.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepPlan {
@@ -50,7 +54,7 @@ pub fn fallback_activities(skill: &str, target: Level) -> Vec<String> {
 
 #[derive(Deserialize)]
 struct PlannedStep {
-    skill_id: u32,
+    skill_id: i64,
     rationale: String,
     activities: Vec<String>,
 }
@@ -60,7 +64,7 @@ struct Reply {
     steps: Vec<PlannedStep>,
 }
 
-fn prompt(learner: &Learner, graph: &SkillGraph) -> Prompt {
+fn prompt(learner: &Learner, graph: &SkillGraph, planned: &BTreeMap<SkillId, StepPlan>) -> Prompt {
     let name = |skill: SkillId| graph.get(skill).map_or("unknown", |s| s.name.as_str());
     let profile = learner.profile();
 
@@ -78,12 +82,20 @@ fn prompt(learner: &Learner, graph: &SkillGraph) -> Prompt {
             proficiency.level
         );
     }
-    user.push_str("\nSteps to plan, in order (skill id: skill, from -> to):\n");
-    for step in learner.path().steps().iter().filter(|step| !step.is_done()) {
+    user.push_str("\nSteps to plan, in order:\n");
+    let open = || learner.path().steps().iter().filter(|step| !step.is_done());
+    let mut batch: Vec<_> = open()
+        .filter(|step| !planned.contains_key(&step.skill))
+        .take(STEPS_PER_CALL)
+        .collect();
+    if batch.is_empty() {
+        batch = open().take(STEPS_PER_CALL).collect();
+    }
+    for step in batch {
         let from = step.from.map_or("none", Level::as_str);
         let _ = writeln!(
             user,
-            "{}: {}, {from} -> {}",
+            "- skill_id {}: {}, from {from} to {}",
             step.skill.get(),
             name(step.skill),
             step.to
@@ -100,14 +112,24 @@ fn prompt(learner: &Learner, graph: &SkillGraph) -> Prompt {
             "properties": {
                 "steps": {
                     "type": "array",
+                    "minItems": 1,
+                    "description": "One entry per listed step, in the same order.",
                     "items": {
                         "type": "object",
                         "additionalProperties": false,
                         "required": ["skill_id", "rationale", "activities"],
                         "properties": {
-                            "skill_id": { "type": "integer" },
+                            "skill_id": {
+                                "type": "integer",
+                                "description": "The skill_id number of the listed step.",
+                            },
                             "rationale": { "type": "string" },
-                            "activities": { "type": "array", "items": { "type": "string" } },
+                            "activities": {
+                                "type": "array",
+                                "minItems": 1,
+                                "items": { "type": "string" },
+                                "description": "Three activities, one sentence each.",
+                            },
                         },
                     },
                 },
@@ -121,7 +143,7 @@ fn validate(reply: Reply, learner: &Learner) -> BTreeMap<SkillId, StepPlan> {
         .steps
         .into_iter()
         .filter_map(|step| {
-            let skill = SkillId::new(step.skill_id);
+            let skill = SkillId::new(u32::try_from(step.skill_id).ok()?);
             learner.path().open_step(skill)?;
             let activities: Vec<String> = step
                 .activities
@@ -149,24 +171,31 @@ async fn personalise_llm(
     llm: &dyn LlmClient,
     learner: &Learner,
     graph: &SkillGraph,
+    planned: &BTreeMap<SkillId, StepPlan>,
 ) -> Result<BTreeMap<SkillId, StepPlan>, LlmError> {
-    let reply: Reply = llm::ask(llm, &prompt(learner, graph)).await?;
-    let plans = validate(reply, learner);
-    if plans.is_empty() {
-        return Err(LlmError::Malformed(
-            "no usable steps in the reply".to_owned(),
-        ));
+    let prompt = prompt(learner, graph, planned);
+    let mut returned = 0;
+    for _ in 0..ATTEMPTS {
+        let reply: Reply = llm::ask(llm, &prompt).await?;
+        returned = reply.steps.len();
+        let plans = validate(reply, learner);
+        if !plans.is_empty() {
+            return Ok(plans);
+        }
     }
-    Ok(plans)
+    Err(LlmError::Malformed(format!(
+        "none of the {returned} steps in the reply matched an open step"
+    )))
 }
 
-/// Plans for the open steps; an empty map on fallback means "show the template activities".
+/// Plans for the next batch of open steps; an empty map on fallback means "show the template activities".
 pub async fn personalise(
     llm: &dyn LlmClient,
     learner: &Learner,
     graph: &SkillGraph,
+    planned: &BTreeMap<SkillId, StepPlan>,
 ) -> Outcome<BTreeMap<SkillId, StepPlan>> {
-    match personalise_llm(llm, learner, graph).await {
+    match personalise_llm(llm, learner, graph, planned).await {
         Ok(plans) => Outcome::from_llm(plans),
         Err(error) => Outcome::from_fallback(BTreeMap::new(), &error),
     }
@@ -206,7 +235,7 @@ mod tests {
             ]
         }))]);
 
-        let outcome = personalise(&llm, &learner(&graph), &graph).await;
+        let outcome = personalise(&llm, &learner(&graph), &graph, &BTreeMap::new()).await;
 
         assert_eq!(outcome.attribution.source, Source::Llm);
         assert_eq!(outcome.value.len(), 1);
@@ -220,9 +249,66 @@ mod tests {
         let graph = graph();
         let llm = Scripted::new([Err(LlmError::Refused)]);
 
-        let outcome = personalise(&llm, &learner(&graph), &graph).await;
+        let outcome = personalise(&llm, &learner(&graph), &graph, &BTreeMap::new()).await;
 
         assert!(outcome.value.is_empty());
+        assert_eq!(outcome.attribution.source, Source::Fallback);
+    }
+
+    #[test]
+    fn asks_for_the_next_unplanned_batch() {
+        let graph = graph();
+        let mut learner = Learner::new("dev");
+        let requirements = [13, 14, 88, 92, 97, 134]
+            .map(|id| (SkillId::new(id), Level::Beginner))
+            .into();
+        let goal = Goal {
+            kind: GoalKind::Stack,
+            title: "Platform".to_owned(),
+            requirements,
+        };
+        learner.set_goal(goal, &graph);
+        let listed = |prompt: &Prompt| prompt.user.matches("- skill_id ").count();
+
+        let first = prompt(&learner, &graph, &BTreeMap::new());
+        let planned: BTreeMap<SkillId, StepPlan> = learner
+            .path()
+            .steps()
+            .iter()
+            .take(STEPS_PER_CALL)
+            .map(|step| {
+                let plan = StepPlan {
+                    rationale: String::new(),
+                    activities: vec!["Do it".to_owned()],
+                };
+                (step.skill, plan)
+            })
+            .collect();
+        let second = prompt(&learner, &graph, &planned);
+
+        assert_eq!(listed(&first), STEPS_PER_CALL);
+        assert!(listed(&second) >= 1);
+        for skill in planned.keys() {
+            assert!(
+                !second
+                    .user
+                    .contains(&format!("- skill_id {}:", skill.get()))
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_empty_stub_reply_is_asked_again() {
+        let graph = graph();
+        let stub = json!({ "steps": [{ "skill_id": 13, "rationale": "", "activities": [""] }] });
+        let real =
+            json!({ "steps": [{ "skill_id": 13, "rationale": "Why", "activities": ["Run it"] }] });
+        let llm = Scripted::new([Ok(stub.clone()), Ok(real)]);
+        let outcome = personalise(&llm, &learner(&graph), &graph, &BTreeMap::new()).await;
+        assert_eq!(outcome.attribution.source, Source::Llm);
+
+        let llm = Scripted::new([Ok(stub.clone()), Ok(stub)]);
+        let outcome = personalise(&llm, &learner(&graph), &graph, &BTreeMap::new()).await;
         assert_eq!(outcome.attribution.source, Source::Fallback);
     }
 }

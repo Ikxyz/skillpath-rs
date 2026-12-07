@@ -641,7 +641,13 @@ pub(super) async fn personalise(
     let graph = state.graph().await?;
     let mut workspace = state.workspace(id).await?;
 
-    let outcome = steps::personalise(state.llm.client(), &workspace.learner, &graph).await;
+    let outcome = steps::personalise(
+        state.llm.client(),
+        &workspace.learner,
+        &graph,
+        &workspace.notes.plans,
+    )
+    .await;
     // A failed call keeps earlier personalised plans instead of wiping them.
     workspace.notes.plans.extend(outcome.value);
     workspace.notes.plans_attribution = Some(outcome.attribution);

@@ -113,7 +113,7 @@ The first command should list the commits for that decision. The second should s
 - **Why:** no dependency on an unofficial crate's idea of the API, and the trait lets tests script replies and failures without a network. Trade-off: I own the request shape, and it is untested against the live API until a key is set. The trait returns a boxed future instead of `async fn` so it works as `dyn LlmClient`.
 - **Agent's role:** the agent read the current API reference before writing the request (model id, version header, structured output field, refusal handling) and wrote the client and a scripted fake. I chose the provider.
 - **Commits:** see `git log --grep="Decision: D6"`
-- **Looking back:** to fill in at the end.
+- **Looking back:** the request shape was accepted by the live API on the first try. The one live problem was schema key order, see D9.
 
 ### D7. Never trust the model's answer, always show who answered
 
@@ -137,6 +137,18 @@ The first command should list the commits for that decision. The second should s
 - **Why:** no third-party script without an integrity hash, the page works offline for whoever runs it, and each response is the whole truth from the server. Trade-off: the whole page reloads on each action, which is fine at this size.
 - **Agent's role:** the agent's own security review flagged the CDN script; it proposed and wrote the replacement. I asked for the UI polish.
 - **Commits:** see `git log --grep="Decision: D8"`
+- **Looking back:** to fill in at the end.
+
+### D9. Personalise four steps per call, schema in reading order, one re-ask
+
+- **When:** day 4
+- **Area:** agent feature
+- **Context:** first run against the live API. Goal mapping, quiz, grading and explanation worked unchanged. Personalised steps fell back about half the time: Claude answered with a 35-token stub (one step, empty activities).
+- **Options considered:** leave it to the fallback; switch on thinking or raise effort; one call per step; fix the request.
+- **Choice:** `serde_json` with `preserve_order`, so the schema reaches the API as written (`skill_id`, `rationale`, `activities`) instead of alphabetically; plan the next four unplanned steps per click; ask once more when a reply has no usable step, then fall back.
+- **Why:** with sorted keys the model had to write activities before naming the skill. After the change six live calls out of six returned real plans in about 12s each. Four steps keep the call well inside the 45s timeout, and the user personalises what is next, not step eleven. Trade-off: several clicks to cover a long path.
+- **Agent's role:** the agent ran the live calls, printed the raw replies to find the stub, spotted the key order and made the fix. I supplied the key in my own terminal and restarted the app.
+- **Commits:** see `git log --grep="Decision: D9"`
 - **Looking back:** to fill in at the end.
 
 ## Anything else

@@ -142,7 +142,7 @@
     {% endif %}
     {% if has_open_steps %}
     <form method="post" action="/u/{{ user_id }}/path/personalise" class="row">
-      <button class="agent">Personalise steps to my profile</button>
+      <button class="agent">Personalise next steps to my profile</button>
       {% if let Some(source) = plans_source %}
       <span class="tag {% if source.is_llm %}llm-made{% else %}fallback{% endif %}">last run: {{ source.label }}</span>
       {% endif %}
