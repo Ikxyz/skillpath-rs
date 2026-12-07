@@ -91,6 +91,18 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** see `git log --grep="Decision: D4"`
 - **Looking back:** to fill in at the end.
 
+### D5. SQLite through sqlx, one JSON document per learner
+
+- **When:** day 4
+- **Area:** data
+- **Context:** profiles, goals, gap adjustments, paths and logged time must survive a restart, with about a day left to build everything else.
+- **Options considered:** fully normalised tables (profile skills, requirements, adjustments, steps); one row per user holding the learner aggregate as JSON; no database, a JSON file on disk.
+- **Choice:** sqlx with SQLite and an embedded migration. `users.state` holds the serialised `Learner`; custom skills, which are shared between users, get their own table.
+- **Why:** the learner is always loaded and saved as a whole, so a document maps one-to-one onto the domain type and needs no row-mapping code. Trade-off: no SQL queries across learners (for example "who is learning Docker"), and a schema change means migrating JSON.
+- **Agent's role:** the agent proposed the document approach to save time and wrote the store with in-memory tests; I accepted the trade-off given the deadline.
+- **Commits:** see `git log --grep="Decision: D5"`
+- **Looking back:** to fill in at the end.
+
 ## Anything else
 
 Started on day 4 of 5, so scope is cut to fit.

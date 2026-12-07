@@ -1,79 +1,98 @@
+mod api;
+mod pages;
+
 use std::sync::Arc;
 
-use askama::Template;
-use axum::extract::State;
+use axum::Router;
 use axum::http::StatusCode;
-use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
-use axum::{Json, Router};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
 
-use crate::domain::{Skill, SkillGraph};
+use crate::domain::{GraphError, Learner, PathError, SkillGraph};
+use crate::store::{Store, StoreError, UserId};
 
 #[derive(Clone)]
 pub struct AppState {
-    graph: Arc<SkillGraph>,
+    taxonomy: Arc<SkillGraph>,
+    store: Store,
 }
 
 impl AppState {
-    pub fn new(graph: SkillGraph) -> Self {
+    pub fn new(taxonomy: SkillGraph, store: Store) -> Self {
         Self {
-            graph: Arc::new(graph),
+            taxonomy: Arc::new(taxonomy),
+            store,
         }
+    }
+
+    async fn graph(&self) -> Result<SkillGraph, AppError> {
+        let custom = self.store.custom_skills().await?;
+        let skills = self.taxonomy.iter().cloned().chain(custom);
+        Ok(SkillGraph::from_skills(skills)?)
+    }
+
+    async fn learner(&self, id: UserId) -> Result<Learner, AppError> {
+        self.store.load(id).await?.ok_or(AppError::UserNotFound)
     }
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum WebError {
+pub enum AppError {
+    #[error("user not found")]
+    UserNotFound,
+    #[error("{0}")]
+    BadInput(String),
+    #[error(transparent)]
+    Path(#[from] PathError),
+    #[error(transparent)]
+    Graph(#[from] GraphError),
+    #[error(transparent)]
+    Store(#[from] StoreError),
     #[error("could not render page: {0}")]
     Render(#[from] askama::Error),
 }
 
-impl IntoResponse for WebError {
+impl AppError {
+    fn status(&self) -> StatusCode {
+        match self {
+            AppError::UserNotFound => StatusCode::NOT_FOUND,
+            AppError::BadInput(_)
+            | AppError::Path(_)
+            | AppError::Graph(_)
+            | AppError::Store(StoreError::NameTaken(_)) => StatusCode::BAD_REQUEST,
+            AppError::Store(_) | AppError::Render(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+}
+
+impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()).into_response()
+        let status = self.status();
+        if status.is_server_error() {
+            eprintln!("request failed: {self}");
+            return (status, "something went wrong on our side").into_response();
+        }
+        (status, self.to_string()).into_response()
     }
-}
-
-struct SkillRow<'a> {
-    name: &'a str,
-    depth: usize,
-}
-
-#[derive(Template)]
-#[template(path = "index.html")]
-struct IndexPage<'a> {
-    skills: Vec<SkillRow<'a>>,
-}
-
-fn tree_rows<'a>(graph: &'a SkillGraph, parent: Option<&Skill>, rows: &mut Vec<SkillRow<'a>>) {
-    let mut level: Vec<&Skill> = graph
-        .iter()
-        .filter(|skill| skill.parent == parent.map(|p| p.id))
-        .collect();
-    level.sort_by_key(|skill| skill.name.to_lowercase());
-
-    for skill in level {
-        rows.push(SkillRow {
-            name: &skill.name,
-            depth: graph.depth(skill.id),
-        });
-        tree_rows(graph, Some(skill), rows);
-    }
-}
-
-async fn index(State(state): State<AppState>) -> Result<Html<String>, WebError> {
-    let mut skills = Vec::with_capacity(state.graph.len());
-    tree_rows(&state.graph, None, &mut skills);
-    Ok(Html(IndexPage { skills }.render()?))
-}
-
-async fn list_skills(State(state): State<AppState>) -> Json<Vec<Skill>> {
-    Json(state.graph.iter().cloned().collect())
 }
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/", get(index))
-        .route("/api/skills", get(list_skills))
+        .route("/", get(pages::index))
+        .route("/users", post(pages::create_user))
+        .route("/u/{id}", get(pages::dashboard))
+        .route("/u/{id}/skills", post(pages::set_skill))
+        .route("/u/{id}/skills/{skill}/delete", post(pages::remove_skill))
+        .route("/u/{id}/goal", post(pages::set_goal))
+        .route("/u/{id}/gap", post(pages::add_to_gap))
+        .route("/u/{id}/gap/reset", post(pages::reset_gap))
+        .route("/u/{id}/gap/{skill}/remove", post(pages::remove_from_gap))
+        .route("/u/{id}/path/{skill}/start", post(pages::start_step))
+        .route("/u/{id}/path/{skill}/stop", post(pages::stop_timer))
+        .route("/u/{id}/path/{skill}/log", post(pages::log_time))
+        .route("/u/{id}/path/{skill}/done", post(pages::complete_step))
+        .route("/api/skills", get(api::skills))
+        .route("/api/users", get(api::users))
+        .route("/api/users/{id}", get(api::user))
         .with_state(state)
 }

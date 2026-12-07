@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+
+{% block title %}{{ name }} · skillpath{% endblock %}
+
+{% block content %}
+<p class="crumb"><a href="/">All users</a></p>
+<h1>{{ name }}</h1>
+
+<div class="grid">
+  <section class="card" id="profile">
+    <h2>1 · Skill profile</h2>
+    {% if skills.is_empty() %}
+    <p class="muted">No skills yet. Add what you already know.</p>
+    {% else %}
+    <table>
+      <thead><tr><th>Skill</th><th>Level</th><th>Experience</th><th></th></tr></thead>
+      <tbody>
+        {% for row in skills %}
+        <tr>
+          <td>{{ row.name }}</td>
+          <td>{{ row.level }}</td>
+          <td>{{ row.months }} mo</td>
+          <td>
+            <form method="post" action="/u/{{ user_id }}/skills/{{ row.id }}/delete">
+              <button class="link">remove</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    <form method="post" action="/u/{{ user_id }}/skills" class="row">
+      <select name="skill" required>
+        {% for option in options %}
+        <option value="{{ option.id }}">{{ option.name }}</option>
+        {% endfor %}
+      </select>
+      <select name="level">
+        {% for level in levels %}
+        <option value="{{ level }}">{{ level }}</option>
+        {% endfor %}
+      </select>
+      <input type="number" name="months" value="12" min="0" max="600" title="months of experience" required>
+      <button>Save skill</button>
+    </form>
+
+    <h3>Goal</h3>
+    {% if let Some(goal) = goal %}
+    <p><span class="tag">{{ goal.kind }}</span> <strong>{{ goal.title }}</strong></p>
+    {% if goal.required.is_empty() %}
+    <p class="muted">No skills recognised in this goal. Add them in the gap section.</p>
+    {% else %}
+    <p class="muted">Needs: {{ goal.required|join(", ") }} <span class="tag source">mapped by {{ goal.source }}</span></p>
+    {% endif %}
+    {% else %}
+    <p class="muted">No goal yet.</p>
+    {% endif %}
+    <form method="post" action="/u/{{ user_id }}/goal" class="row">
+      <select name="kind">
+        <option value="role">Role</option>
+        <option value="project">Project</option>
+        <option value="stack">New stack</option>
+      </select>
+      <input type="text" name="title" placeholder="e.g. Backend engineer with Docker and PostgreSQL" required>
+      <button>Set goal</button>
+    </form>
+  </section>
+
+  <section class="card" id="gap">
+    <h2>2 · Gap analysis</h2>
+    {% if gap.is_empty() %}
+    <p class="muted">Nothing missing{% if goal.is_none() %} yet: set a goal first{% endif %}.</p>
+    {% else %}
+    <table>
+      <thead><tr><th>Missing skill</th><th>Now</th><th>Target</th><th>Why</th><th></th></tr></thead>
+      <tbody>
+        {% for row in gap %}
+        <tr>
+          <td>{{ row.name }}</td>
+          <td>{{ row.current }}</td>
+          <td>{{ row.target }}</td>
+          <td class="muted">{{ row.reason }}</td>
+          <td>
+            <form method="post" action="/u/{{ user_id }}/gap/{{ row.id }}/remove">
+              <button class="link">remove</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    {% if !removed.is_empty() %}
+    <form method="post" action="/u/{{ user_id }}/gap/reset" class="row">
+      <span class="muted">Removed by you: {{ removed|join(", ") }}</span>
+      <button class="link">restore all</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/u/{{ user_id }}/gap" class="row">
+      <select name="skill">
+        <option value="">Pick a skill…</option>
+        {% for option in options %}
+        <option value="{{ option.id }}">{{ option.name }}</option>
+        {% endfor %}
+      </select>
+      <input type="text" name="new_name" placeholder="…or a new one, e.g. Rust">
+      <select name="level">
+        {% for level in levels %}
+        <option value="{{ level }}">{{ level }}</option>
+        {% endfor %}
+      </select>
+      <button>Add to gap</button>
+    </form>
+  </section>
+
+  <section class="card wide" id="progress">
+    <h2>4 · Progress</h2>
+    <div class="bar"><div style="width: {{ progress.percent }}%"></div></div>
+    <div class="stats">
+      <div><strong>{{ progress.done }} / {{ progress.total }}</strong><span>steps done</span></div>
+      <div><strong>{{ progress.spent }}</strong><span>time spent</span></div>
+      <div><strong>{{ progress.remaining }}</strong><span>projected to finish</span></div>
+      <div>
+        <strong>{% if let Some(pace) = progress.pace %}{{ pace }}{% else %}–{% endif %}</strong>
+        <span>your pace</span>
+      </div>
+      <div>
+        <strong>{% if let Some(next) = progress.next %}{{ next }}{% else %}–{% endif %}</strong>
+        <span>next step</span>
+      </div>
+    </div>
+    {% if let Some(change) = change %}
+    <div class="change">
+      <strong>Last path change</strong>
+      {% if !change.added.is_empty() %}<span class="added">+ {{ change.added|join(", ") }}</span>{% endif %}
+      {% if !change.removed.is_empty() %}<span class="dropped">− {{ change.removed|join(", ") }}</span>{% endif %}
+      {% if !change.retargeted.is_empty() %}<span class="retargeted">↑ {{ change.retargeted|join(", ") }}</span>{% endif %}
+      <span class="muted">{{ change.kept }} open step(s) kept, finished steps untouched</span>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card wide" id="path">
+    <h2>3 · Learning path</h2>
+    {% if steps.is_empty() %}
+    <p class="muted">The path appears once there is a gap.</p>
+    {% endif %}
+    <ol class="steps">
+      {% for step in steps %}
+      <li class="step{% if step.done %} done{% endif %}{% if step.is_next %} next{% endif %}">
+        <div class="step-head">
+          <strong>{{ step.name }}</strong>
+          <span class="muted">{{ step.from }} → {{ step.to }}</span>
+          <span class="tag">{{ step.status }}</span>
+          {% if step.is_next %}<span class="tag source">next</span>{% endif %}
+          <span class="muted time">{{ step.spent }} of {{ step.estimate }}</span>
+        </div>
+        {% if !step.done %}
+        <ul class="activities">
+          {% for activity in step.activities %}
+          <li>{{ activity }}</li>
+          {% endfor %}
+        </ul>
+        <div class="row">
+          {% if step.timer_running %}
+          <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/stop">
+            <button class="warn">Stop timer</button>
+          </form>
+          {% else %}
+          <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/start">
+            <button>Start timer</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/log" class="row">
+            <input type="number" name="minutes" value="30" min="1" max="6000" required>
+            <button>Log minutes</button>
+          </form>
+          <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/done">
+            <button class="primary">Mark done</button>
+          </form>
+        </div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+</div>
+{% endblock %}

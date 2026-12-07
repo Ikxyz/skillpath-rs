@@ -1,17 +1,23 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>skillpath</title>
-  </head>
-  <body>
-    <h1>skillpath</h1>
-    <p>{{ skills.len() }} skills in the graph.</p>
-    <ul>
-      {% for skill in skills %}
-      <li style="margin-left: {{ skill.depth * 20 }}px">{{ skill.name }}</li>
-      {% endfor %}
-    </ul>
-  </body>
-</html>
+{% extends "base.html" %}
+
+{% block content %}
+<h1>skillpath</h1>
+<p class="muted">Learning paths from where you are to where you want to be.</p>
+
+<section class="card">
+  <h2>Users</h2>
+  {% if users.is_empty() %}
+  <p class="muted">No users yet.</p>
+  {% else %}
+  <ul>
+    {% for user in users %}
+    <li><a href="/u/{{ user.id }}">{{ user.name }}</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form method="post" action="/users" class="row">
+    <input type="text" name="name" placeholder="Your name" required>
+    <button class="primary">Create profile</button>
+  </form>
+</section>
+{% endblock %}

@@ -94,15 +94,24 @@ impl LearningPath {
     }
 
     fn open_step_mut(&mut self, skill: SkillId) -> Result<&mut Step, PathError> {
-        let step = self
+        // A skill can have a finished step and a newer open one after its target was raised.
+        let open = self
             .steps
-            .iter_mut()
-            .find(|step| step.skill == skill)
-            .ok_or(PathError::UnknownStep(skill))?;
-        if step.is_done() {
-            return Err(PathError::AlreadyDone(skill));
+            .iter()
+            .position(|step| step.skill == skill && !step.is_done());
+        match open {
+            Some(index) => Ok(&mut self.steps[index]),
+            None if self.steps.iter().any(|step| step.skill == skill) => {
+                Err(PathError::AlreadyDone(skill))
+            }
+            None => Err(PathError::UnknownStep(skill)),
         }
-        Ok(step)
+    }
+
+    pub fn open_step(&self, skill: SkillId) -> Option<&Step> {
+        self.steps
+            .iter()
+            .find(|step| step.skill == skill && !step.is_done())
     }
 
     pub fn start(&mut self, skill: SkillId) -> Result<(), PathError> {
