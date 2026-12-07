@@ -14,7 +14,7 @@ One page per user:
 4. **Progress check**: start a timer or log minutes, see pace and projected time left, finish a step and get the next one. Change the goal, profile or gap and the path is rebuilt: finished steps and logged time stay, and the page shows what was added, removed or retargeted.
 5. **Agent features** (Claude):
    - maps a free-text goal to skills in the graph and proposes ones the graph lacks;
-   - rewrites the steps for what you already know;
+   - rewrites the next four open steps for what you already know (click again for the next four);
    - asks three questions before a step is marked done and grades the answers;
    - explains a path change in plain words.
 

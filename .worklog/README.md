@@ -47,13 +47,13 @@ The first command should list the commits for that decision. The second should s
 
 - **When:** day 4
 - **Area:** architecture
-- **Context:** my distance tier offered more than one stack; I had to pick one I don't know and ship in the time left.
-- **Options considered:** Rust; the other stack on my dashboard.
+- **Context:** my distance tier offered more than one stack; I had to pick one I don't know and ship in the time left. My everyday stacks are TypeScript (Node) and Dart (Flutter).
+- **Options considered:** Rust; Go.
 - **Choice:** Rust.
 - **Why:** the type system fits the problem (levels, statuses and goals are closed sets, ids must not mix), and the compiler catches agent mistakes early. Trade-off: slower start, toolchain had to be installed first.
 - **Agent's role:** I chose the stack. The agent proposed the module split (pure domain, then web, storage, LLM) and wrote the domain core with tests; I approved the plan before any code.
 - **Commits:** see `git log --grep="Decision: D1"`
-- **Looking back:** to fill in at the end.
+- **Looking back:** Rust was the right call. My daily stacks are TypeScript and Dart, so ownership and traits were new, but the compiler turned most agent mistakes into build errors before I saw them. The cost was real: the first hours went to the toolchain and to learning how axum, askama and sqlx fit together.
 
 ### D2. Server-rendered web UI with axum, askama and htmx
 
@@ -77,7 +77,7 @@ The first command should list the commits for that decision. The second should s
 - **Why:** invalid states don't compile, and unit tests run in milliseconds. Trade-off: mapping code between domain types and storage rows later.
 - **Agent's role:** wrote the module and tests; I set the rule that parents count as prerequisites and that users can remove them from the gap.
 - **Commits:** see `git log --grep="Decision: D3"`
-- **Looking back:** to fill in at the end.
+- **Looking back:** paid off most. Replanning, the gap and progress are plain functions with 30+ unit tests and no mocks, and the web and agent layers never had to touch path rules. `SkillId` as a newtype caught id mix-ups at compile time.
 
 ### D4. Fallback first for every agent feature
 
@@ -89,7 +89,7 @@ The first command should list the commits for that decision. The second should s
 - **Why:** the app works end to end with no key and no network, so a failed call degrades the answer instead of breaking the flow. Trade-off: every feature is written twice.
 - **Agent's role:** proposed the approach; I added the scope (goal mapper, personalised steps, progress assessor, replan explainer) and a time tracker.
 - **Commits:** see `git log --grep="Decision: D4"`
-- **Looking back:** to fill in at the end.
+- **Looking back:** writing the fallback before the LLM call meant the app was complete with no key, and the live test later changed nothing in the fallbacks. I would do this again on any LLM feature.
 
 ### D5. SQLite through sqlx, one JSON document per learner
 
@@ -101,7 +101,7 @@ The first command should list the commits for that decision. The second should s
 - **Why:** the learner is always loaded and saved as a whole, so a document maps one-to-one onto the domain type and needs no row-mapping code. Trade-off: no SQL queries across learners (for example "who is learning Docker"), and a schema change means migrating JSON.
 - **Agent's role:** the agent proposed the document approach to save time and wrote the store with in-memory tests; I accepted the trade-off given the deadline.
 - **Commits:** see `git log --grep="Decision: D5"`
-- **Looking back:** to fill in at the end.
+- **Looking back:** good enough for the scope. One JSON document per learner kept storage to one small file and let the domain types change without migrations. It would not survive concurrent edits to one learner or queries across learners; with more time I would normalise steps and time logs.
 
 ### D6. Call Claude over plain HTTP behind one small trait
 
@@ -125,7 +125,7 @@ The first command should list the commits for that decision. The second should s
 - **Why:** the user is never blocked and never misled about where an answer came from. Trade-off: the fallback knowledge check is self-certification, which proves less; it says so on screen.
 - **Agent's role:** the agent proposed the outage switch for the demo and wrote the features; I asked for all four features plus the time tracker.
 - **Commits:** see `git log --grep="Decision: D7"`
-- **Looking back:** to fill in at the end.
+- **Looking back:** the labels made the live bug in D9 visible at once: the page said "fallback" and gave the reason, where a silent fallback would have hidden it. The self-certified check is still the weakest part.
 
 ### D8. Drop htmx, keep plain form posts with a small inline script
 
@@ -137,7 +137,7 @@ The first command should list the commits for that decision. The second should s
 - **Why:** no third-party script without an integrity hash, the page works offline for whoever runs it, and each response is the whole truth from the server. Trade-off: the whole page reloads on each action, which is fine at this size.
 - **Agent's role:** the agent's own security review flagged the CDN script; it proposed and wrote the replacement. I asked for the UI polish.
 - **Commits:** see `git log --grep="Decision: D8"`
-- **Looking back:** to fill in at the end.
+- **Looking back:** no regrets. Scroll restore plus a busy state covers what htmx was doing here.
 
 ### D9. Personalise four steps per call, schema in reading order, one re-ask
 
@@ -149,8 +149,10 @@ The first command should list the commits for that decision. The second should s
 - **Why:** with sorted keys the model had to write activities before naming the skill. After the change six live calls out of six returned real plans in about 12s each. Four steps keep the call well inside the 45s timeout, and the user personalises what is next, not step eleven. Trade-off: several clicks to cover a long path.
 - **Agent's role:** the agent ran the live calls, printed the raw replies to find the stub, spotted the key order and made the fix. I supplied the key in my own terminal and restarted the app.
 - **Commits:** see `git log --grep="Decision: D9"`
-- **Looking back:** to fill in at the end.
+- **Looking back:** I should have tested against the live API a day earlier; scripted tests cannot show how a real model reacts to a schema. Key order in a structured-output schema is now something I check first.
 
 ## Anything else
 
-Started on day 4 of 5, so scope is cut to fit.
+Started on day 4 of 5, so scope is cut to fit. What I left out: accounts and login (users are picked from a list), a normalised schema, streaming of agent replies, and a stronger fallback for the knowledge check.
+
+All five agent calls were run against the live Claude API on day 4; the rest of the time they are covered by scripted-client tests, including the outage path.
