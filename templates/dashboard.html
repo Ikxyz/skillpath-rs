@@ -51,7 +51,11 @@
     {% if goal.required.is_empty() %}
     <p class="muted">No skills recognised in this goal. Add them in the gap section.</p>
     {% else %}
-    <p class="muted">Needs: {{ goal.required|join(", ") }} <span class="tag source">mapped by {{ goal.source }}</span></p>
+    <p class="muted">Needs: {{ goal.required|join(", ") }}</p>
+    {% endif %}
+    {% if let Some(source) = goal.source %}
+    <p><span class="tag {% if source.is_llm %}llm-made{% else %}fallback{% endif %}">mapped by {{ source.label }}</span></p>
+    {% if let Some(note) = source.note %}<p class="note">{{ note }}</p>{% endif %}
     {% endif %}
     {% else %}
     <p class="muted">No goal yet.</p>
@@ -137,6 +141,25 @@
       {% if !change.removed.is_empty() %}<span class="dropped">− {{ change.removed|join(", ") }}</span>{% endif %}
       {% if !change.retargeted.is_empty() %}<span class="retargeted">↑ {{ change.retargeted|join(", ") }}</span>{% endif %}
       <span class="muted">{{ change.kept }} open step(s) kept, finished steps untouched</span>
+      {% if let Some(explanation) = change.explanation %}
+      <p class="explanation">
+        {{ explanation.text }}
+        <span class="tag {% if explanation.source.is_llm %}llm-made{% else %}fallback{% endif %}">explained by {{ explanation.source.label }}</span>
+      </p>
+      {% if let Some(note) = explanation.source.note %}<p class="note explanation">{{ note }}</p>{% endif %}
+      {% else %}
+      <form method="post" action="/u/{{ user_id }}/change/explain">
+        <button>Explain this change</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% if let Some(check) = last_check %}
+    <div class="check{% if check.passed %} passed{% endif %}">
+      <strong>{{ check.skill }}: {% if check.passed %}passed{% else %}not yet{% endif %}</strong>
+      {{ check.feedback }}
+      <span class="tag {% if check.source.is_llm %}llm-made{% else %}fallback{% endif %}">graded by {{ check.source.label }}</span>
+      {% if let Some(note) = check.source.note %}<p class="note">{{ note }}</p>{% endif %}
     </div>
     {% endif %}
   </section>
@@ -145,6 +168,17 @@
     <h2>3 · Learning path</h2>
     {% if steps.is_empty() %}
     <p class="muted">The path appears once there is a gap.</p>
+    {% endif %}
+    {% if has_open_steps %}
+    <form method="post" action="/u/{{ user_id }}/path/personalise" class="row">
+      <button class="primary">Personalise steps to my profile</button>
+      {% if let Some(source) = plans_source %}
+      <span class="tag {% if source.is_llm %}llm-made{% else %}fallback{% endif %}">last run: {{ source.label }}</span>
+      {% endif %}
+    </form>
+    {% if let Some(source) = plans_source %}
+    {% if let Some(note) = source.note %}<p class="note">{{ note }} Template steps are shown instead.</p>{% endif %}
+    {% endif %}
     {% endif %}
     <ol class="steps">
       {% for step in steps %}
@@ -157,6 +191,10 @@
           <span class="muted time">{{ step.spent }} of {{ step.estimate }}</span>
         </div>
         {% if !step.done %}
+        <p class="muted">
+          <span class="tag {% if step.personalised %}llm-made{% else %}fallback{% endif %}">{% if step.personalised %}personalised by Claude{% else %}template{% endif %}</span>
+          {% if let Some(rationale) = step.rationale %}{{ rationale }}{% endif %}
+        </p>
         <ul class="activities">
           {% for activity in step.activities %}
           <li>{{ activity }}</li>
@@ -176,10 +214,24 @@
             <input type="number" name="minutes" value="30" min="1" max="6000" required>
             <button>Log minutes</button>
           </form>
+          <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/quiz">
+            <button class="primary">Check my knowledge</button>
+          </form>
           <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/done">
-            <button class="primary">Mark done</button>
+            <button>Mark done without check</button>
           </form>
         </div>
+        {% if let Some(quiz) = step.quiz %}
+        <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/assess" class="quiz">
+          <span class="tag {% if quiz.source.is_llm %}llm-made{% else %}fallback{% endif %}">questions by {{ quiz.source.label }}</span>
+          {% if let Some(note) = quiz.source.note %}<p class="note">{{ note }}</p>{% endif %}
+          {% for question in quiz.questions %}
+          <label for="answer-{{ step.id }}-{{ loop.index }}">{{ question }}</label>
+          <textarea id="answer-{{ step.id }}-{{ loop.index }}" name="answer_{{ loop.index }}"></textarea>
+          {% endfor %}
+          <div class="row"><button class="primary">Submit answers</button></div>
+        </form>
+        {% endif %}
         {% endif %}
       </li>
       {% endfor %}

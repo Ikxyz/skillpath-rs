@@ -4,7 +4,8 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
 
-use crate::domain::{Learner, Skill, SkillId};
+use crate::domain::{Skill, SkillId};
+use crate::workspace::Workspace;
 
 const FILE_POOL_SIZE: u32 = 5;
 
@@ -30,7 +31,7 @@ pub enum StoreError {
     Database(#[from] sqlx::Error),
     #[error("migration failed: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
-    #[error("stored learner state is unreadable: {0}")]
+    #[error("stored workspace is unreadable: {0}")]
     Corrupt(#[from] serde_json::Error),
     #[error("a user named {0:?} already exists")]
     NameTaken(String),
@@ -69,9 +70,9 @@ impl Store {
         Ok(Self { pool })
     }
 
-    pub async fn create_user(&self, learner: &Learner) -> Result<UserId, StoreError> {
-        let name = &learner.profile().name;
-        let state = serde_json::to_string(learner)?;
+    pub async fn create_user(&self, workspace: &Workspace) -> Result<UserId, StoreError> {
+        let name = &workspace.learner.profile().name;
+        let state = serde_json::to_string(workspace)?;
         let inserted = sqlx::query("INSERT INTO users (name, state) VALUES (?, ?)")
             .bind(name)
             .bind(state)
@@ -100,7 +101,7 @@ impl Store {
             .collect())
     }
 
-    pub async fn load(&self, id: UserId) -> Result<Option<Learner>, StoreError> {
+    pub async fn load(&self, id: UserId) -> Result<Option<Workspace>, StoreError> {
         let state: Option<String> = sqlx::query_scalar("SELECT state FROM users WHERE id = ?")
             .bind(id.0)
             .fetch_optional(&self.pool)
@@ -108,9 +109,9 @@ impl Store {
         Ok(state.as_deref().map(serde_json::from_str).transpose()?)
     }
 
-    pub async fn save(&self, id: UserId, learner: &Learner) -> Result<(), StoreError> {
+    pub async fn save(&self, id: UserId, workspace: &Workspace) -> Result<(), StoreError> {
         sqlx::query("UPDATE users SET state = ? WHERE id = ?")
-            .bind(serde_json::to_string(learner)?)
+            .bind(serde_json::to_string(workspace)?)
             .bind(id.0)
             .execute(&self.pool)
             .await?;
@@ -149,13 +150,13 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn learner_round_trips_through_the_database() {
+    async fn workspace_round_trips_through_the_database() {
         let store = Store::in_memory().await.expect("opens");
-        let learner = Learner::new("ada");
+        let workspace = Workspace::new("ada");
 
-        let id = store.create_user(&learner).await.expect("creates");
+        let id = store.create_user(&workspace).await.expect("creates");
 
-        assert_eq!(store.load(id).await.expect("loads"), Some(learner));
+        assert_eq!(store.load(id).await.expect("loads"), Some(workspace));
         assert_eq!(store.users().await.expect("lists").len(), 1);
     }
 
@@ -163,11 +164,11 @@ mod tests {
     async fn user_names_are_unique() {
         let store = Store::in_memory().await.expect("opens");
         store
-            .create_user(&Learner::new("ada"))
+            .create_user(&Workspace::new("ada"))
             .await
             .expect("creates");
 
-        let second = store.create_user(&Learner::new("ada")).await;
+        let second = store.create_user(&Workspace::new("ada")).await;
 
         assert!(matches!(second, Err(StoreError::NameTaken(name)) if name == "ada"));
     }

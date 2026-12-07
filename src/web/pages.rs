@@ -7,13 +7,19 @@ use axum::response::{Html, Redirect};
 use serde::Deserialize;
 
 use super::{AppError, AppState};
-use crate::agent::Source;
-use crate::agent::goal::map_goal_fallback;
-use crate::agent::steps::fallback_activities;
+use crate::agent::assess::{self, QUESTION_COUNT};
+use crate::agent::explain::{self, ChangeFacts};
+use crate::agent::goal::{self, MappedGoal};
+use crate::agent::notes::{CheckResult, Explanation, QuizNote};
+use crate::agent::steps::{self, fallback_activities};
+use crate::agent::{Attribution, Source};
 use crate::domain::{
-    GapReason, Goal, GoalKind, Learner, Level, Proficiency, SkillGraph, SkillId, StepStatus,
+    GapReason, Goal, GoalKind, Learner, Level, PathError, Proficiency, SkillGraph, SkillId,
+    StepStatus,
 };
+use crate::llm::{LlmStatus, LlmSwitch};
 use crate::store::{UserId, UserSummary};
+use crate::workspace::Workspace;
 
 fn now() -> u64 {
     SystemTime::now()
@@ -47,9 +53,53 @@ fn dashboard_url(id: UserId) -> String {
     format!("/u/{id}")
 }
 
+struct LlmView {
+    label: String,
+    status: &'static str,
+    ready: bool,
+    outage: bool,
+    configured: bool,
+    back: String,
+}
+
+impl LlmView {
+    fn new(llm: &LlmSwitch, back: String) -> Self {
+        let status = llm.status();
+        Self {
+            label: llm.label().to_owned(),
+            status: match status {
+                LlmStatus::Ready => "ready",
+                LlmStatus::NotConfigured => "no API key: every feature uses its fallback",
+                LlmStatus::SimulatedOutage => "simulated outage: every call fails",
+            },
+            ready: status == LlmStatus::Ready,
+            outage: status == LlmStatus::SimulatedOutage,
+            configured: status != LlmStatus::NotConfigured,
+            back,
+        }
+    }
+}
+
+struct SourceView {
+    label: &'static str,
+    is_llm: bool,
+    note: Option<String>,
+}
+
+impl From<&Attribution> for SourceView {
+    fn from(attribution: &Attribution) -> Self {
+        Self {
+            label: attribution.source.label(),
+            is_llm: attribution.source == Source::Llm,
+            note: attribution.note.clone(),
+        }
+    }
+}
+
 #[derive(Template)]
 #[template(path = "index.html")]
 struct IndexPage {
+    llm: LlmView,
     users: Vec<UserSummary>,
 }
 
@@ -69,7 +119,7 @@ struct GoalView {
     kind: &'static str,
     title: String,
     required: Vec<String>,
-    source: &'static str,
+    source: Option<SourceView>,
 }
 
 struct GapRow {
@@ -78,6 +128,11 @@ struct GapRow {
     current: String,
     target: Level,
     reason: String,
+}
+
+struct QuizView {
+    questions: Vec<String>,
+    source: SourceView,
 }
 
 struct StepRow {
@@ -91,7 +146,10 @@ struct StepRow {
     is_next: bool,
     estimate: String,
     spent: String,
+    personalised: bool,
+    rationale: Option<String>,
     activities: Vec<String>,
+    quiz: Option<QuizView>,
 }
 
 struct ProgressView {
@@ -104,16 +162,30 @@ struct ProgressView {
     next: Option<String>,
 }
 
+struct CheckView {
+    skill: String,
+    passed: bool,
+    feedback: String,
+    source: SourceView,
+}
+
+struct ExplanationView {
+    text: String,
+    source: SourceView,
+}
+
 struct ChangeView {
     added: Vec<String>,
     removed: Vec<String>,
     retargeted: Vec<String>,
     kept: usize,
+    explanation: Option<ExplanationView>,
 }
 
 #[derive(Template)]
 #[template(path = "dashboard.html")]
 struct DashboardPage {
+    llm: LlmView,
     user_id: UserId,
     name: String,
     levels: [Level; 4],
@@ -123,12 +195,35 @@ struct DashboardPage {
     gap: Vec<GapRow>,
     removed: Vec<String>,
     steps: Vec<StepRow>,
+    has_open_steps: bool,
+    plans_source: Option<SourceView>,
     progress: ProgressView,
+    last_check: Option<CheckView>,
     change: Option<ChangeView>,
 }
 
+fn change_facts(learner: &Learner, graph: &SkillGraph) -> Option<ChangeFacts> {
+    let diff = learner.last_change()?;
+    let path = learner.path();
+    Some(ChangeFacts {
+        goal: learner
+            .profile()
+            .goal
+            .as_ref()
+            .map(|goal| goal.title.clone()),
+        added: names_of(graph, &diff.added),
+        removed: names_of(graph, &diff.removed),
+        retargeted: names_of(graph, &diff.retargeted),
+        kept: diff.kept.len(),
+        remaining: format_minutes(path.progress().projected_remaining_minutes),
+        pace: path.pace(),
+        next: path.next_step().map(|step| name_of(graph, step.skill)),
+    })
+}
+
 impl DashboardPage {
-    fn build(user_id: UserId, learner: &Learner, graph: &SkillGraph) -> Self {
+    fn build(user_id: UserId, workspace: &Workspace, graph: &SkillGraph, llm: &LlmSwitch) -> Self {
+        let Workspace { learner, notes } = workspace;
         let profile = learner.profile();
         let path = learner.path();
         let next = path.next_step().map(|step| step.skill);
@@ -164,7 +259,7 @@ impl DashboardPage {
                 .iter()
                 .map(|(skill, level)| format!("{} ({level})", name_of(graph, *skill)))
                 .collect(),
-            source: Source::Fallback.label(),
+            source: notes.goal.as_ref().map(SourceView::from),
         });
 
         let gap = learner
@@ -185,31 +280,43 @@ impl DashboardPage {
             })
             .collect();
 
-        let steps = path
-            .steps()
-            .iter()
-            .map(|step| {
-                let name = name_of(graph, step.skill);
-                StepRow {
-                    id: step.skill.get(),
-                    from: level_or_none(step.from),
-                    to: step.to,
-                    status: match step.status {
-                        StepStatus::Pending => "pending",
-                        StepStatus::InProgress => "in progress",
-                        StepStatus::Done => "done",
-                    },
-                    done: step.is_done(),
-                    timer_running: !step.is_done()
-                        && learner.timer_started_at(step.skill).is_some(),
-                    is_next: !step.is_done() && next == Some(step.skill),
-                    estimate: format_minutes(step.estimate_minutes),
-                    spent: format_minutes(step.spent_minutes),
-                    activities: fallback_activities(&name, step.to),
-                    name,
-                }
-            })
-            .collect();
+        let steps: Vec<StepRow> =
+            path.steps()
+                .iter()
+                .map(|step| {
+                    let name = name_of(graph, step.skill);
+                    let open = !step.is_done();
+                    let plan = notes.plans.get(&step.skill).filter(|_| open);
+                    StepRow {
+                        id: step.skill.get(),
+                        from: level_or_none(step.from),
+                        to: step.to,
+                        status: match step.status {
+                            StepStatus::Pending => "pending",
+                            StepStatus::InProgress => "in progress",
+                            StepStatus::Done => "done",
+                        },
+                        done: step.is_done(),
+                        timer_running: open && learner.timer_started_at(step.skill).is_some(),
+                        is_next: open && next == Some(step.skill),
+                        estimate: format_minutes(step.estimate_minutes),
+                        spent: format_minutes(step.spent_minutes),
+                        personalised: plan.is_some(),
+                        rationale: plan.map(|plan| plan.rationale.clone()),
+                        activities: plan.map_or_else(
+                            || fallback_activities(&name, step.to),
+                            |plan| plan.activities.clone(),
+                        ),
+                        quiz: notes.quizzes.get(&step.skill).filter(|_| open).map(|note| {
+                            QuizView {
+                                questions: note.quiz.questions.clone(),
+                                source: SourceView::from(&note.attribution),
+                            }
+                        }),
+                        name,
+                    }
+                })
+                .collect();
 
         let progress = path.progress();
         let progress = ProgressView {
@@ -229,11 +336,27 @@ impl DashboardPage {
             removed: names_of(graph, &diff.removed),
             retargeted: names_of(graph, &diff.retargeted),
             kept: diff.kept.len(),
+            explanation: notes
+                .explanation
+                .as_ref()
+                .filter(|explanation| &explanation.about == diff)
+                .map(|explanation| ExplanationView {
+                    text: explanation.text.clone(),
+                    source: SourceView::from(&explanation.attribution),
+                }),
+        });
+
+        let last_check = notes.last_check.as_ref().map(|check| CheckView {
+            skill: name_of(graph, check.skill),
+            passed: check.verdict.passed,
+            feedback: check.verdict.feedback.clone(),
+            source: SourceView::from(&check.attribution),
         });
 
         let removed: Vec<SkillId> = learner.adjustments().removed.iter().copied().collect();
 
         Self {
+            llm: LlmView::new(llm, dashboard_url(user_id)),
             user_id,
             name: profile.name.clone(),
             levels: Level::ALL,
@@ -242,16 +365,22 @@ impl DashboardPage {
             goal,
             gap,
             removed: names_of(graph, &removed),
+            has_open_steps: steps.iter().any(|step| !step.done),
             steps,
+            plans_source: notes.plans_attribution.as_ref().map(SourceView::from),
             progress,
+            last_check,
             change,
         }
     }
 }
 
 pub(super) async fn index(State(state): State<AppState>) -> Result<Html<String>, AppError> {
-    let users = state.store.users().await?;
-    Ok(Html(IndexPage { users }.render()?))
+    let page = IndexPage {
+        llm: LlmView::new(&state.llm, "/".to_owned()),
+        users: state.store.users().await?,
+    };
+    Ok(Html(page.render()?))
 }
 
 #[derive(Deserialize)]
@@ -267,8 +396,24 @@ pub(super) async fn create_user(
     if name.is_empty() {
         return Err(AppError::BadInput("name must not be empty".to_owned()));
     }
-    let id = state.store.create_user(&Learner::new(name)).await?;
+    let id = state.store.create_user(&Workspace::new(name)).await?;
     Ok(Redirect::to(&dashboard_url(id)))
+}
+
+#[derive(Deserialize)]
+pub(super) struct OutageForm {
+    #[serde(default)]
+    back: String,
+}
+
+pub(super) async fn toggle_outage(
+    State(state): State<AppState>,
+    Form(form): Form<OutageForm>,
+) -> Redirect {
+    state.llm.toggle_outage();
+    // Only same-site paths, so the form cannot be used as an open redirect.
+    let local = form.back.starts_with('/') && !form.back.starts_with("//");
+    Redirect::to(if local { &form.back } else { "/" })
 }
 
 pub(super) async fn dashboard(
@@ -276,8 +421,9 @@ pub(super) async fn dashboard(
     Path(id): Path<UserId>,
 ) -> Result<Html<String>, AppError> {
     let graph = state.graph().await?;
-    let learner = state.learner(id).await?;
-    Ok(Html(DashboardPage::build(id, &learner, &graph).render()?))
+    let workspace = state.workspace(id).await?;
+    let page = DashboardPage::build(id, &workspace, &graph, &state.llm);
+    Ok(Html(page.render()?))
 }
 
 async fn update<F>(state: &AppState, id: UserId, change: F) -> Result<Redirect, AppError>
@@ -285,9 +431,9 @@ where
     F: FnOnce(&mut Learner, &SkillGraph) -> Result<(), AppError>,
 {
     let graph = state.graph().await?;
-    let mut learner = state.learner(id).await?;
-    change(&mut learner, &graph)?;
-    state.store.save(id, &learner).await?;
+    let mut workspace = state.workspace(id).await?;
+    change(&mut workspace.learner, &graph)?;
+    state.save(id, &mut workspace).await?;
     Ok(Redirect::to(&dashboard_url(id)))
 }
 
@@ -348,16 +494,29 @@ pub(super) async fn set_goal(
     if title.is_empty() {
         return Err(AppError::BadInput("goal must not be empty".to_owned()));
     }
-    update(&state, id, |learner, graph| {
-        let goal = Goal {
-            kind: form.kind,
-            requirements: map_goal_fallback(&title, graph),
-            title,
-        };
-        learner.set_goal(goal, graph);
-        Ok(())
-    })
-    .await
+    let mut graph = state.graph().await?;
+    let mut workspace = state.workspace(id).await?;
+
+    let profile = workspace.learner.profile();
+    let outcome = goal::map_goal(state.llm.client(), form.kind, &title, profile, &graph).await;
+    let MappedGoal {
+        mut requirements,
+        new_skills,
+    } = outcome.value;
+    for (name, level) in new_skills {
+        let skill = state.create_skill(&mut graph, &name).await?;
+        requirements.insert(skill, level);
+    }
+
+    let goal = Goal {
+        kind: form.kind,
+        title,
+        requirements,
+    };
+    workspace.learner.set_goal(goal, &graph);
+    workspace.notes.goal = Some(outcome.attribution);
+    state.save(id, &mut workspace).await?;
+    Ok(Redirect::to(&dashboard_url(id)))
 }
 
 #[derive(Deserialize)]
@@ -375,7 +534,7 @@ pub(super) async fn add_to_gap(
     Form(form): Form<GapAddForm>,
 ) -> Result<Redirect, AppError> {
     let mut graph = state.graph().await?;
-    let mut learner = state.learner(id).await?;
+    let mut workspace = state.workspace(id).await?;
 
     let skill = if form.new_name.trim().is_empty() {
         let raw = form
@@ -384,15 +543,11 @@ pub(super) async fn add_to_gap(
             .map_err(|_| AppError::BadInput("pick a skill or name a new one".to_owned()))?;
         known(&graph, SkillId::new(raw))?
     } else {
-        let created = graph.add_custom(&form.new_name, None)?;
-        if let Some(skill) = graph.get(created) {
-            state.store.add_custom_skill(skill).await?;
-        }
-        created
+        state.create_skill(&mut graph, &form.new_name).await?
     };
 
-    learner.add_to_gap(skill, form.level, &graph);
-    state.store.save(id, &learner).await?;
+    workspace.learner.add_to_gap(skill, form.level, &graph);
+    state.save(id, &mut workspace).await?;
     Ok(Redirect::to(&dashboard_url(id)))
 }
 
@@ -416,6 +571,46 @@ pub(super) async fn reset_gap(
         Ok(())
     })
     .await
+}
+
+pub(super) async fn explain_change(
+    State(state): State<AppState>,
+    Path(id): Path<UserId>,
+) -> Result<Redirect, AppError> {
+    let graph = state.graph().await?;
+    let mut workspace = state.workspace(id).await?;
+    let (Some(facts), Some(about)) = (
+        change_facts(&workspace.learner, &graph),
+        workspace.learner.last_change().cloned(),
+    ) else {
+        return Err(AppError::BadInput(
+            "the path has not changed yet".to_owned(),
+        ));
+    };
+
+    let outcome = explain::explain_change(state.llm.client(), &facts).await;
+    workspace.notes.explanation = Some(Explanation {
+        about,
+        text: outcome.value,
+        attribution: outcome.attribution,
+    });
+    state.save(id, &mut workspace).await?;
+    Ok(Redirect::to(&dashboard_url(id)))
+}
+
+pub(super) async fn personalise(
+    State(state): State<AppState>,
+    Path(id): Path<UserId>,
+) -> Result<Redirect, AppError> {
+    let graph = state.graph().await?;
+    let mut workspace = state.workspace(id).await?;
+
+    let outcome = steps::personalise(state.llm.client(), &workspace.learner, &graph).await;
+    // A failed call keeps earlier personalised plans instead of wiping them.
+    workspace.notes.plans.extend(outcome.value);
+    workspace.notes.plans_attribution = Some(outcome.attribution);
+    state.save(id, &mut workspace).await?;
+    Ok(Redirect::to(&dashboard_url(id)))
 }
 
 pub(super) async fn start_step(
@@ -453,6 +648,75 @@ pub(super) async fn log_time(
         Ok(learner.log_time(skill, form.minutes)?)
     })
     .await
+}
+
+pub(super) async fn start_check(
+    State(state): State<AppState>,
+    Path((id, skill)): Path<(UserId, SkillId)>,
+) -> Result<Redirect, AppError> {
+    let graph = state.graph().await?;
+    let mut workspace = state.workspace(id).await?;
+    let step = *workspace
+        .learner
+        .path()
+        .open_step(skill)
+        .ok_or(PathError::UnknownStep(skill))?;
+
+    let name = name_of(&graph, skill);
+    let outcome = assess::make_quiz(state.llm.client(), &name, step.from, step.to).await;
+    let note = QuizNote {
+        quiz: outcome.value,
+        attribution: outcome.attribution,
+    };
+    workspace.notes.quizzes.insert(skill, note);
+    state.save(id, &mut workspace).await?;
+    Ok(Redirect::to(&dashboard_url(id)))
+}
+
+// Fixed fields because urlencoded forms cannot deserialize a repeated key into a Vec.
+#[derive(Deserialize)]
+pub(super) struct CheckForm {
+    #[serde(default)]
+    answer_1: String,
+    #[serde(default)]
+    answer_2: String,
+    #[serde(default)]
+    answer_3: String,
+}
+
+pub(super) async fn submit_check(
+    State(state): State<AppState>,
+    Path((id, skill)): Path<(UserId, SkillId)>,
+    Form(form): Form<CheckForm>,
+) -> Result<Redirect, AppError> {
+    let graph = state.graph().await?;
+    let mut workspace = state.workspace(id).await?;
+    let step = *workspace
+        .learner
+        .path()
+        .open_step(skill)
+        .ok_or(PathError::UnknownStep(skill))?;
+    let Some(note) = workspace.notes.quizzes.get(&skill) else {
+        return Err(AppError::BadInput(
+            "start the knowledge check first".to_owned(),
+        ));
+    };
+
+    let mut answers: [String; QUESTION_COUNT] = [form.answer_1, form.answer_2, form.answer_3];
+    let answers = &mut answers[..note.quiz.questions.len().min(QUESTION_COUNT)];
+    let name = name_of(&graph, skill);
+    let outcome = assess::assess(state.llm.client(), &name, step.to, &note.quiz, answers).await;
+
+    if outcome.value.passed {
+        workspace.learner.complete_step(skill, now(), &graph)?;
+    }
+    workspace.notes.last_check = Some(CheckResult {
+        skill,
+        verdict: outcome.value,
+        attribution: outcome.attribution,
+    });
+    state.save(id, &mut workspace).await?;
+    Ok(Redirect::to(&dashboard_url(id)))
 }
 
 pub(super) async fn complete_step(

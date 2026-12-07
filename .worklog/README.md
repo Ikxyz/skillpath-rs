@@ -39,7 +39,7 @@ The first command should list the commits for that decision. The second should s
 | Interface (API, CLI, UI, other) | Web UI (server-rendered) with a JSON API alongside |
 | Coding agent(s) and model(s) | Claude Code (Claude Fable 5.2) |
 | LLM used in the agent feature | Claude (Anthropic Messages API) |
-| Extensions built, if any | Time tracker with pace projection (planned) |
+| Extensions built, if any | Time tracker with pace projection; knowledge check before a step is done; explanation of path changes; simulated-outage switch; custom skills; JSON API |
 
 ## Decisions
 
@@ -101,6 +101,30 @@ The first command should list the commits for that decision. The second should s
 - **Why:** the learner is always loaded and saved as a whole, so a document maps one-to-one onto the domain type and needs no row-mapping code. Trade-off: no SQL queries across learners (for example "who is learning Docker"), and a schema change means migrating JSON.
 - **Agent's role:** the agent proposed the document approach to save time and wrote the store with in-memory tests; I accepted the trade-off given the deadline.
 - **Commits:** see `git log --grep="Decision: D5"`
+- **Looking back:** to fill in at the end.
+
+### D6. Call Claude over plain HTTP behind one small trait
+
+- **When:** day 4
+- **Area:** agent feature
+- **Context:** Anthropic ships no official Rust SDK, and every agent feature needs the same thing: send a prompt, get typed JSON back, or learn exactly why not.
+- **Options considered:** a community SDK crate; an OpenAI-compatible shim; `reqwest` against the Messages API with structured outputs.
+- **Choice:** `reqwest` plus an `LlmClient` trait with one method. The request asks for a JSON Schema reply (`output_config.format`), and `LlmError` names each failure: no key, timeout, transport, API status, refusal, cut-off, malformed. One retry on transient statuses only.
+- **Why:** no dependency on an unofficial crate's idea of the API, and the trait lets tests script replies and failures without a network. Trade-off: I own the request shape, and it is untested against the live API until a key is set. The trait returns a boxed future instead of `async fn` so it works as `dyn LlmClient`.
+- **Agent's role:** the agent read the current API reference before writing the request (model id, version header, structured output field, refusal handling) and wrote the client and a scripted fake. I chose the provider.
+- **Commits:** see `git log --grep="Decision: D6"`
+- **Looking back:** to fill in at the end.
+
+### D7. Never trust the model's answer, always show who answered
+
+- **When:** day 4
+- **Area:** agent feature
+- **Context:** four features use the LLM: goal mapping, personalised steps, a knowledge check before a step is done, and an explanation of path changes. Each can fail or return nonsense.
+- **Options considered:** show an error and let the user retry; silently use a fallback; use a fallback and label it.
+- **Choice:** every feature returns an `Outcome` carrying the value and an `Attribution` (Claude or fallback, plus the reason). Model output is validated first: skill ids must exist in the graph, steps must be open steps on the path, empty text is dropped. The UI tags each result and a header switch simulates an outage so the failure path can be shown on demand.
+- **Why:** the user is never blocked and never misled about where an answer came from. Trade-off: the fallback knowledge check is self-certification, which proves less; it says so on screen.
+- **Agent's role:** the agent proposed the outage switch for the demo and wrote the features; I asked for all four features plus the time tracker.
+- **Commits:** see `git log --grep="Decision: D7"`
 - **Looking back:** to fill in at the end.
 
 ## Anything else

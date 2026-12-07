@@ -4,7 +4,21 @@ Learning-path service for the Proxify "Go beyond your stack" challenge.
 
 **Stack: Rust** (axum, askama, htmx, SQLite, Claude API).
 
-Status: work in progress. Working now, with no LLM needed: skill profile, goal, gap analysis (add, remove, new skills), learning path, progress with time tracking and pace, replanning with a visible diff. The Claude-backed agent features are next; each one replaces a deterministic fallback that already runs.
+## What it does
+
+One page per user:
+
+1. **Skill profile**: skills with level and months of experience, and a goal (role, project or new stack).
+2. **Gap analysis**: the skills missing for the goal, taken from the skill graph. Add, remove or create skills.
+3. **Learning path**: ordered steps (a parent skill before its children) with activities and time estimates.
+4. **Progress check**: start a timer or log minutes, see pace and projected time left, finish a step and get the next one. Change the goal, profile or gap and the path is rebuilt: finished steps and logged time stay, and the page shows what was added, removed or retargeted.
+5. **Agent features** (Claude):
+   - maps a free-text goal to skills in the graph and proposes ones the graph lacks;
+   - rewrites the steps for what you already know;
+   - asks three questions before a step is marked done and grades the answers;
+   - explains a path change in plain words.
+
+Every agent feature has a deterministic fallback, and each result is tagged with who produced it. With no API key, a timeout, an API error or an unusable reply, the fallback answers and the page says why. The header has a **Simulate LLM outage** switch to see this without unplugging anything.
 
 ## Run locally
 
@@ -20,6 +34,10 @@ Then open http://127.0.0.1:3000.
 |---|---|---|
 | `SKILLPATH_ADDR` | `127.0.0.1:3000` | listen address |
 | `SKILLPATH_DB` | `sqlite://skillpath.db` | SQLite database, created on first run |
+| `ANTHROPIC_API_KEY` | unset | enables Claude; read from the environment only, never stored |
+| `SKILLPATH_LLM_MODEL` | `claude-opus-5-5` | model id |
+| `SKILLPATH_LLM_TIMEOUT_SECS` | `45` | per-request timeout |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | API base URL |
 
 JSON API: `GET /api/skills`, `GET /api/users`, `GET /api/users/{id}`.
 
@@ -34,7 +52,8 @@ cargo test
 ## Layout
 
 - `src/domain/`: pure types and logic, no I/O.
-- `src/agent/`: goal mapping and step content, fallback versions first.
+- `src/agent/`: the four agent features, each with its fallback.
+- `src/llm/`: `LlmClient` trait, Claude client over HTTP, scripted fake for tests.
 - `src/store.rs`: SQLite via sqlx; `migrations/`: schema.
 - `src/web/`: axum handlers; `templates/`: askama pages.
 - `skills.json`: the skill graph from the starter kit.

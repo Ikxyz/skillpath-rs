@@ -2,14 +2,27 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use skillpath::domain::SkillGraph;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use skillpath::llm::fake::Scripted;
+use skillpath::llm::{LlmError, LlmSwitch};
 use skillpath::store::Store;
 use skillpath::web::{AppState, router};
 use tower::ServiceExt;
 
-async fn app() -> Router {
+async fn app_with(llm: LlmSwitch) -> Router {
     let graph = SkillGraph::from_json(include_str!("../skills.json")).expect("valid graph");
     let store = Store::in_memory().await.expect("opens");
-    router(AppState::new(graph, store))
+    router(AppState::new(graph, store, llm))
+}
+
+async fn app() -> Router {
+    app_with(LlmSwitch::not_configured()).await
+}
+
+async fn app_with_replies(replies: impl IntoIterator<Item = Result<Value, LlmError>>) -> Router {
+    app_with(LlmSwitch::new(Arc::new(Scripted::new(replies)), "scripted")).await
 }
 
 async fn post(app: &Router, uri: &str, form: &'static str) -> (StatusCode, String) {
@@ -93,4 +106,87 @@ async fn json_api_reports_gap_and_progress() {
     let detail: serde_json::Value = serde_json::from_str(&body).expect("valid JSON");
     assert_eq!(detail["gap"].as_array().map(Vec::len), Some(1));
     assert_eq!(detail["progress"]["total"], 1);
+}
+
+#[tokio::test]
+async fn claude_drives_goal_steps_check_and_explanation() {
+    let app = app_with_replies([
+        Ok(json!({
+            "skills": [{ "id": 13, "level": "intermediate" }],
+            "new_skills": [{ "name": "Rust", "level": "beginner" }]
+        })),
+        Ok(json!({
+            "steps": [{
+                "skill_id": 13,
+                "rationale": "Containers first.",
+                "activities": ["Containerise an app you already wrote"]
+            }]
+        })),
+        Ok(json!({ "explanation": "You now have two steps." })),
+        Ok(json!({ "questions": ["What is an image layer?"] })),
+        Ok(json!({ "passed": true, "feedback": "Solid on layers." })),
+    ])
+    .await;
+    post(&app, "/users", "name=Ada").await;
+
+    post(&app, "/u/1/goal", "kind=project&title=Ship+a+Rust+service").await;
+    post(&app, "/u/1/path/personalise", "").await;
+    post(&app, "/u/1/change/explain", "").await;
+    post(&app, "/u/1/path/13/quiz", "").await;
+    let (_, page) = get(&app, "/u/1").await;
+    assert!(page.contains("mapped by Claude"));
+    assert!(page.contains("Rust"));
+    assert!(page.contains("Containerise an app you already wrote"));
+    assert!(page.contains("You now have two steps."));
+    assert!(page.contains("What is an image layer?"));
+
+    post(
+        &app,
+        "/u/1/path/13/assess",
+        "answer_1=A+read-only+filesystem+diff",
+    )
+    .await;
+    let (_, page) = get(&app, "/u/1").await;
+    assert!(page.contains("Docker: passed"));
+    assert!(page.contains("Solid on layers."));
+    assert!(page.contains("1 / 2"));
+}
+
+#[tokio::test]
+async fn every_agent_feature_survives_an_outage() {
+    let app = app_with_replies([]).await;
+    post(&app, "/users", "name=Ada").await;
+    let (status, back) = post(&app, "/llm/outage", "back=%2Fu%2F1").await;
+    assert_eq!((status, back.as_str()), (StatusCode::SEE_OTHER, "/u/1"));
+
+    post(&app, "/u/1/goal", "kind=role&title=Backend+engineer").await;
+    post(&app, "/u/1/path/personalise", "").await;
+    post(&app, "/u/1/change/explain", "").await;
+    post(&app, "/u/1/path/13/quiz", "").await;
+    let (status, page) = get(&app, "/u/1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("simulated outage"));
+    assert!(page.contains("mapped by fallback"));
+    assert!(page.contains("questions by fallback"));
+    assert!(page.contains("explained by fallback"));
+    assert!(page.contains("Template steps are shown instead."));
+
+    post(
+        &app,
+        "/u/1/path/13/assess",
+        "answer_1=no&answer_2=no&answer_3=no",
+    )
+    .await;
+    let (_, page) = get(&app, "/u/1").await;
+    assert!(page.contains("Docker: not yet"));
+    assert!(page.contains("0 / 6"));
+}
+
+#[tokio::test]
+async fn outage_redirect_only_follows_local_paths() {
+    let app = app().await;
+
+    let (_, location) = post(&app, "/llm/outage", "back=%2F%2Fevil.example").await;
+
+    assert_eq!(location, "/");
 }

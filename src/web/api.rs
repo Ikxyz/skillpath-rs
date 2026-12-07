@@ -3,6 +3,7 @@ use axum::extract::{Path, State};
 use serde::Serialize;
 
 use super::{AppError, AppState};
+use crate::agent::notes::AgentNotes;
 use crate::domain::{GapItem, Learner, Progress, Skill};
 use crate::store::{UserId, UserSummary};
 
@@ -20,6 +21,7 @@ pub(super) async fn users(
 #[derive(Serialize)]
 pub(super) struct UserDetail {
     learner: Learner,
+    notes: AgentNotes,
     gap: Vec<GapItem>,
     progress: Progress,
 }
@@ -29,10 +31,11 @@ pub(super) async fn user(
     Path(id): Path<UserId>,
 ) -> Result<Json<UserDetail>, AppError> {
     let graph = state.graph().await?;
-    let learner = state.learner(id).await?;
+    let workspace = state.workspace(id).await?;
     Ok(Json(UserDetail {
-        gap: learner.gap(&graph),
-        progress: learner.path().progress(),
-        learner,
+        gap: workspace.learner.gap(&graph),
+        progress: workspace.learner.path().progress(),
+        learner: workspace.learner,
+        notes: workspace.notes,
     }))
 }

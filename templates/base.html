@@ -50,9 +50,31 @@
       .step-head strong::before { content: counter(step) ". "; color: var(--muted); }
       .time { margin-left: auto; }
       .activities { margin: 8px 0; padding-left: 20px; color: var(--muted); }
+      .llm { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 24px; font-size: 13px; background: #fef3c7; border-bottom: 1px solid var(--line); }
+      .llm.ready { background: #dcfce7; }
+      .tag.llm-made { border-color: var(--good); color: var(--good); }
+      .tag.fallback { border-color: var(--warn); color: var(--warn); }
+      .note { margin: 6px 0 0; font-size: 13px; color: var(--warn); }
+      .quiz { margin-top: 10px; padding: 12px; background: var(--bg); border-radius: 8px; }
+      .quiz label { display: block; margin: 8px 0 4px; font-weight: 600; }
+      textarea { width: 100%; min-height: 56px; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; }
+      .check { margin-top: 12px; padding: 8px 12px; border-radius: 8px; background: #fee2e2; }
+      .check.passed { background: #dcfce7; }
+      .explanation { flex-basis: 100%; margin: 0; }
+      form.htmx-request button { opacity: .5; pointer-events: none; }
+      form.htmx-request::after { content: "working…"; font-size: 12px; color: var(--muted); }
     </style>
   </head>
   <body hx-boost="true">
+    <header class="llm{% if llm.ready %} ready{% endif %}">
+      <span>Agent: <strong>{{ llm.label }}</strong> · {{ llm.status }}</span>
+      {% if llm.configured %}
+      <form method="post" action="/llm/outage">
+        <input type="hidden" name="back" value="{{ llm.back }}">
+        <button>{% if llm.outage %}End outage{% else %}Simulate LLM outage{% endif %}</button>
+      </form>
+      {% endif %}
+    </header>
     <main>
       {% block content %}{% endblock %}
     </main>

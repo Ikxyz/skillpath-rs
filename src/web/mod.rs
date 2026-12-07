@@ -8,20 +8,24 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 
-use crate::domain::{GraphError, Learner, PathError, SkillGraph};
+use crate::domain::{GraphError, PathError, SkillGraph, SkillId};
+use crate::llm::LlmSwitch;
 use crate::store::{Store, StoreError, UserId};
+use crate::workspace::Workspace;
 
 #[derive(Clone)]
 pub struct AppState {
     taxonomy: Arc<SkillGraph>,
     store: Store,
+    llm: Arc<LlmSwitch>,
 }
 
 impl AppState {
-    pub fn new(taxonomy: SkillGraph, store: Store) -> Self {
+    pub fn new(taxonomy: SkillGraph, store: Store, llm: LlmSwitch) -> Self {
         Self {
             taxonomy: Arc::new(taxonomy),
             store,
+            llm: Arc::new(llm),
         }
     }
 
@@ -31,8 +35,21 @@ impl AppState {
         Ok(SkillGraph::from_skills(skills)?)
     }
 
-    async fn learner(&self, id: UserId) -> Result<Learner, AppError> {
+    async fn workspace(&self, id: UserId) -> Result<Workspace, AppError> {
         self.store.load(id).await?.ok_or(AppError::UserNotFound)
+    }
+
+    async fn save(&self, id: UserId, workspace: &mut Workspace) -> Result<(), AppError> {
+        workspace.notes.prune(&workspace.learner);
+        Ok(self.store.save(id, workspace).await?)
+    }
+
+    async fn create_skill(&self, graph: &mut SkillGraph, name: &str) -> Result<SkillId, AppError> {
+        let created = graph.add_custom(name, None)?;
+        if let Some(skill) = graph.get(created) {
+            self.store.add_custom_skill(skill).await?;
+        }
+        Ok(created)
     }
 }
 
@@ -80,6 +97,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(pages::index))
         .route("/users", post(pages::create_user))
+        .route("/llm/outage", post(pages::toggle_outage))
         .route("/u/{id}", get(pages::dashboard))
         .route("/u/{id}/skills", post(pages::set_skill))
         .route("/u/{id}/skills/{skill}/delete", post(pages::remove_skill))
@@ -87,9 +105,13 @@ pub fn router(state: AppState) -> Router {
         .route("/u/{id}/gap", post(pages::add_to_gap))
         .route("/u/{id}/gap/reset", post(pages::reset_gap))
         .route("/u/{id}/gap/{skill}/remove", post(pages::remove_from_gap))
+        .route("/u/{id}/change/explain", post(pages::explain_change))
+        .route("/u/{id}/path/personalise", post(pages::personalise))
         .route("/u/{id}/path/{skill}/start", post(pages::start_step))
         .route("/u/{id}/path/{skill}/stop", post(pages::stop_timer))
         .route("/u/{id}/path/{skill}/log", post(pages::log_time))
+        .route("/u/{id}/path/{skill}/quiz", post(pages::start_check))
+        .route("/u/{id}/path/{skill}/assess", post(pages::submit_check))
         .route("/u/{id}/path/{skill}/done", post(pages::complete_step))
         .route("/api/skills", get(api::skills))
         .route("/api/users", get(api::users))
