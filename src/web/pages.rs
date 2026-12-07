@@ -411,9 +411,20 @@ pub(super) async fn toggle_outage(
     Form(form): Form<OutageForm>,
 ) -> Redirect {
     state.llm.toggle_outage();
-    // Only same-site paths, so the form cannot be used as an open redirect.
-    let local = form.back.starts_with('/') && !form.back.starts_with("//");
-    Redirect::to(if local { &form.back } else { "/" })
+    Redirect::to(if is_local_path(&form.back) {
+        &form.back
+    } else {
+        "/"
+    })
+}
+
+// Allowlist, not a prefix check: browsers read "/\\host" and control characters as off-site.
+fn is_local_path(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.starts_with("//")
+        && path
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-'))
 }
 
 pub(super) async fn dashboard(
@@ -733,6 +744,22 @@ pub(super) async fn complete_step(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redirect_targets_must_be_plain_local_paths() {
+        assert!(is_local_path("/"));
+        assert!(is_local_path("/u/12"));
+        for hostile in [
+            "",
+            "//evil.example",
+            "/\\evil.example",
+            "https://evil.example",
+            "/u/1\n",
+            "/u/1?x=//e",
+        ] {
+            assert!(!is_local_path(hostile), "{hostile:?} must be rejected");
+        }
+    }
 
     #[test]
     fn minutes_format_as_hours_and_minutes() {

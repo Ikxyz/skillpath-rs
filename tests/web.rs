@@ -25,10 +25,10 @@ async fn app_with_replies(replies: impl IntoIterator<Item = Result<Value, LlmErr
     app_with(LlmSwitch::new(Arc::new(Scripted::new(replies)), "scripted")).await
 }
 
-async fn post(app: &Router, uri: &str, form: &'static str) -> (StatusCode, String) {
+async fn post(app: &Router, uri: &str, form: &str) -> (StatusCode, String) {
     let request = Request::post(uri)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(form))
+        .body(Body::from(form.to_owned()))
         .expect("valid request");
     let response = app.clone().oneshot(request).await.expect("responds");
     let location = response
@@ -186,7 +186,13 @@ async fn every_agent_feature_survives_an_outage() {
 async fn outage_redirect_only_follows_local_paths() {
     let app = app().await;
 
-    let (_, location) = post(&app, "/llm/outage", "back=%2F%2Fevil.example").await;
+    for back in [
+        "%2F%2Fevil.example",
+        "%2F%5Cevil.example",
+        "https%3A%2F%2Fevil.example",
+    ] {
+        let (_, location) = post(&app, "/llm/outage", &format!("back={back}")).await;
 
-    assert_eq!(location, "/");
+        assert_eq!(location, "/", "{back} must not be followed");
+    }
 }
