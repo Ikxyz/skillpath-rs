@@ -2,22 +2,25 @@
 
 {% block content %}
 <div class="hero">
-  <h1>Learning paths from where you are to where you want to be</h1>
+  <h1>Learn what your next goal needs</h1>
+  <p class="lede">Say what you know and where you want to go. skillpath finds the gap, plans the steps and tracks your progress.</p>
 </div>
 
 <section class="card" style="max-width: 560px">
   <h2>Profiles</h2>
   {% if users.is_empty() %}
-  <p class="muted">No profiles yet. Create the first one.</p>
+  <p>No profiles yet. Create the first one.</p>
   {% else %}
   <ul class="users">
     {% for user in users %}
-    <li><a href="/u/{{ user.id }}">{{ user.name }}</a></li>
+    <li><a href="/u/{{ user.id }}">{{ user.name }}<span aria-hidden="true">→</span></a></li>
     {% endfor %}
   </ul>
   {% endif %}
-  <form method="post" action="/users" class="row">
-    <input type="text" name="name" placeholder="Your name" required>
+  <form method="post" action="/users" class="fields">
+    <label class="field grow">Name
+      <input type="text" name="name" placeholder="Your name" required>
+    </label>
     <button class="primary">Create profile</button>
   </form>
 </section>

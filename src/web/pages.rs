@@ -54,6 +54,23 @@ fn level_dots(level: Option<Level>) -> [bool; 4] {
     [1, 2, 3, 4].map(|dot| dot <= rank)
 }
 
+fn gap_meter(current: Option<Level>, target: Level) -> [&'static str; 4] {
+    let have = current.map_or(0, Level::rank);
+    let need = target.rank();
+    [1, 2, 3, 4].map(|segment| match segment {
+        s if s <= have => "on",
+        s if s <= need => "need",
+        _ => "",
+    })
+}
+
+fn percent_of(part: u32, whole: u32) -> u32 {
+    (part.saturating_mul(100))
+        .checked_div(whole)
+        .unwrap_or(0)
+        .min(100)
+}
+
 fn describe_pace(pace: f64) -> String {
     // Within 5% of the estimate reads as on track rather than "1.0x slower".
     if (pace - 1.0).abs() < 0.05 {
@@ -143,9 +160,8 @@ struct GapRow {
     id: u32,
     name: String,
     current: String,
-    current_dots: [bool; 4],
     target: Level,
-    target_dots: [bool; 4],
+    meter: [&'static str; 4],
     reason: String,
 }
 
@@ -164,8 +180,11 @@ struct StepRow {
     timer_running: bool,
     timer_started: Option<u64>,
     is_next: bool,
+    expanded: bool,
     estimate: String,
     spent: String,
+    time_percent: u32,
+    time_rest: u32,
     personalised: bool,
     rationale: Option<String>,
     activities: Vec<String>,
@@ -176,6 +195,8 @@ struct ProgressView {
     done: usize,
     total: usize,
     percent: usize,
+    rest: usize,
+    complete: bool,
     spent: String,
     remaining: String,
     pace: Option<String>,
@@ -290,9 +311,8 @@ impl DashboardPage {
                 id: item.skill.get(),
                 name: name_of(graph, item.skill),
                 current: level_or_none(item.current),
-                current_dots: level_dots(item.current),
                 target: item.target,
-                target_dots: level_dots(Some(item.target)),
+                meter: gap_meter(item.current, item.target),
                 reason: match item.reason {
                     GapReason::Required => "required by goal".to_owned(),
                     GapReason::Added => "added by you".to_owned(),
@@ -311,6 +331,9 @@ impl DashboardPage {
                     let open = !step.is_done();
                     let plan = notes.plans.get(&step.skill).filter(|_| open);
                     let timer_started = learner.timer_started_at(step.skill).filter(|_| open);
+                    let is_next = open && next == Some(step.skill);
+                    let has_quiz = open && notes.quizzes.contains_key(&step.skill);
+                    let time_percent = percent_of(step.spent_minutes, step.estimate_minutes);
                     StepRow {
                         id: step.skill.get(),
                         from: level_or_none(step.from),
@@ -323,9 +346,12 @@ impl DashboardPage {
                         done: step.is_done(),
                         timer_running: timer_started.is_some(),
                         timer_started,
-                        is_next: open && next == Some(step.skill),
+                        is_next,
+                        expanded: is_next || timer_started.is_some() || has_quiz,
                         estimate: format_minutes(step.estimate_minutes),
                         spent: format_minutes(step.spent_minutes),
+                        time_percent,
+                        time_rest: 100 - time_percent,
                         personalised: plan.is_some(),
                         rationale: plan.map(|plan| plan.rationale.clone()),
                         activities: plan.map_or_else(
@@ -344,12 +370,15 @@ impl DashboardPage {
                 .collect();
 
         let progress = path.progress();
+        let percent = (progress.done * 100)
+            .checked_div(progress.total)
+            .unwrap_or(0);
         let progress = ProgressView {
             done: progress.done,
             total: progress.total,
-            percent: (progress.done * 100)
-                .checked_div(progress.total)
-                .unwrap_or(0),
+            percent,
+            rest: 100 - percent,
+            complete: progress.total > 0 && progress.done == progress.total,
             spent: format_minutes(progress.spent_minutes),
             remaining: format_minutes(progress.projected_remaining_minutes),
             pace: path.pace().map(describe_pace),
@@ -806,6 +835,22 @@ mod tests {
             level_dots(Some(Level::Intermediate)),
             [true, true, false, false]
         );
+    }
+
+    #[test]
+    fn gap_meter_marks_what_is_known_and_what_is_missing() {
+        assert_eq!(
+            gap_meter(Some(Level::Beginner), Level::Advanced),
+            ["on", "need", "need", ""]
+        );
+        assert_eq!(gap_meter(None, Level::Beginner), ["need", "", "", ""]);
+    }
+
+    #[test]
+    fn percent_is_capped_and_safe_for_zero() {
+        assert_eq!(percent_of(45, 1200), 3);
+        assert_eq!(percent_of(5000, 1200), 100);
+        assert_eq!(percent_of(10, 0), 0);
     }
 
     #[test]

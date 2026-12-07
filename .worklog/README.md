@@ -151,6 +151,18 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** see `git log --grep="Decision: D9"`
 - **Looking back:** I should have tested against the live API a day earlier; scripted tests cannot show how a real model reacts to a schema. Key order in a structured-output schema is now something I check first.
 
+### D10. Restyle on an existing design system, with motion that shows what changed
+
+- **When:** day 5
+- **Area:** UI
+- **Context:** the first UI worked but was generic and purple, every step was expanded, and a full-page reload after each action gave no hint of what had changed.
+- **Options considered:** tune the existing styles; pull in a CSS framework; apply a design system I already maintain for my own products (tokens for colour, type, radius and motion) and add motion by hand.
+- **Choice:** the design system's tokens as CSS variables (light and dark), its two fonts served from the binary, blocks told apart by fill instead of borders, one primary button per view, and a ring that marks every control and result that involves the agent. Open steps are `<details>`, only the next one expanded. Motion: cross-document view transitions between page states, with a scripted position-glide where the browser has none; the progress bar and step count animate from their previous value; busy line and button label during agent calls. All of it is off under `prefers-reduced-motion`.
+- **Why:** state changes are the product here (gap shrinks, step completes, path replans), so motion earns its place by showing them. View transitions give that to a server-rendered app with no client framework. Self-hosted fonts keep D8's rule of no third-party requests. Trade-off: about 90 lines of inline script instead of 25.
+- **Agent's role:** I asked for the design system, fluid micro-animations and no purple. The agent read the tokens, proposed the layout and motion, built it and tested it in a browser, including the case where view transitions do not run.
+- **Commits:** see `git log --grep="Decision: D10"`
+- **Looking back:** written on the last day, so only this: the hidden-tab test cost time, because view transitions are skipped when the page is not visible.
+
 ## Anything else
 
 Started on day 4 of 5, so scope is cut to fit. What I left out: accounts and login (users are picked from a list), a normalised schema, streaming of agent replies, and a stronger fallback for the knowledge check.

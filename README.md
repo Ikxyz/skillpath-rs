@@ -20,6 +20,10 @@ One page per user:
 
 Every agent feature has a deterministic fallback, and each result is tagged with who produced it. With no API key, a timeout, an API error or an unusable reply, the fallback answers and the page says why. The header has a **Simulate LLM outage** switch to see this without unplugging anything.
 
+## Interface
+
+Server-rendered pages with a small inline script, no client framework and no third-party requests (fonts are served by the app). Light and dark themes follow the system setting. State changes animate: page-to-page view transitions where the browser supports them, a scripted glide where it does not, and a progress bar that moves from its previous value. Motion is off under `prefers-reduced-motion`.
+
 ## Run locally
 
 Needs a Rust toolchain (stable, 1.88 or newer): https://rustup.rs
@@ -56,6 +60,7 @@ cargo test
 - `src/llm/`: `LlmClient` trait, Claude client over HTTP, scripted fake for tests.
 - `src/store.rs`: SQLite via sqlx; `migrations/`: schema.
 - `src/web/`: axum handlers; `templates/`: askama pages.
+- `assets/fonts/`: DM Sans and Space Grotesk (SIL Open Font License), embedded in the binary.
 - `skills.json`: the skill graph from the starter kit.
 - `.worklog/README.md`: decision log.
 - `CHALLENGE.md`: the challenge brief from the starter kit.

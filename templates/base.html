@@ -4,115 +4,214 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}skillpath{% endblock %}</title>
+    <link rel="preload" href="/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/assets/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="expect" href="#page-end" blocking="render">
+    <script>addEventListener("pagereveal", (e) => (window.reveal = e.viewTransition ? "native" : "plain"));</script>
     <style>
+      @font-face { font-family: "DM Sans"; src: url("/assets/dm-sans.woff2") format("woff2"); font-weight: 100 1000; font-display: swap; }
+      @font-face { font-family: "Space Grotesk"; src: url("/assets/space-grotesk.woff2") format("woff2"); font-weight: 500 700; font-display: swap; }
+
       :root {
-        --ink: #17162b; --muted: #6a6880; --line: #e4e2f0; --bg: #f5f4fa; --card: #fff;
-        --accent: #4338ca; --accent-soft: #eef0ff; --agent: #7c3aed; --agent-soft: #f3ecff;
-        --good: #15803d; --good-soft: #dcfce7; --warn: #b45309; --warn-soft: #fef3c7; --bad: #b91c1c; --bad-soft: #fee2e2;
+        color-scheme: light dark;
+        --surface: #ffffff; --surface-alt: #f3f4f6; --surface-raised: #ffffff;
+        --line: #e3e5e8; --line-strong: #868b94;
+        --ink: #111318; --ink-muted: #464a52; --on-ink: #ffffff;
+        --leap: #ff5a1f; --leap-strong: #e84a12; --on-leap: #111318; --leap-text: #b93a0e; --leap-soft: #ffe4d8;
+        --sky: #2e4be0; --sky-soft: #e3e8ff;
+        --success: #1f7a4d; --success-soft: #ddf2e6;
+        --warning: #8a5a00; --warning-soft: #fcefd2;
+        --danger: #b4232a; --danger-soft: #fbe2e2;
+        --shadow-sm: 0 1px 2px #1113180f, 0 4px 12px #11131814;
+        --radius-sm: 4px; --radius-md: 8px; --radius-full: 9999px;
+        --font-display: "Space Grotesk", "DM Sans", system-ui, sans-serif;
+        --font-text: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+        --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--sky);
+        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+        --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+        interpolate-size: allow-keywords;
       }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --surface: #0e1015; --surface-alt: #171a21; --surface-raised: #1e222b;
+          --line: #2a2e37; --line-strong: #717784;
+          --ink: #f2f3f5; --ink-muted: #b8bcc4; --on-ink: #0e1015;
+          --leap: #ff6a33; --leap-strong: #ff8050; --on-leap: #0e1015; --leap-text: #ff8a5c; --leap-soft: #3b1a0d;
+          --sky: #8ea2ff; --sky-soft: #1b2147;
+          --success: #5ccb8e; --success-soft: #10291c;
+          --warning: #f2b53c; --warning-soft: #2e2210;
+          --danger: #ff7a7a; --danger-soft: #3a1414;
+          --shadow-sm: 0 1px 3px #000000b3, 0 4px 12px #00000066;
+        }
+      }
+
       * { box-sizing: border-box; }
-      body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
-      main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 64px; }
-      h1 { margin: 0; font-size: 28px; letter-spacing: -.02em; }
-      h2 { margin: 0 0 14px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 8px; }
-      h2 b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 12px; letter-spacing: 0; }
-      h3 { margin: 20px 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-      a { color: var(--accent); }
+      body { margin: 0; font: 400 16px/24px var(--font-text); color: var(--ink); background: var(--surface); -webkit-font-smoothing: antialiased; }
+      main { max-width: 1200px; margin: 0 auto; padding: 40px 24px 96px; }
+      h1, h2, h3 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+      h1 { font-size: 40px; line-height: 44px; font-weight: 600; letter-spacing: -0.025em; }
+      h2 { font-size: 20px; line-height: 28px; font-weight: 500; letter-spacing: -0.01em; margin-bottom: 16px; }
+      h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 28px 0 8px; }
       p { margin: 0 0 8px; }
-      .muted { color: var(--muted); }
-      .small { font-size: 13px; }
+      a { color: var(--leap-text); }
+      ::selection { background: var(--leap); color: var(--on-leap); }
+      :focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); }
+      .caption { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+      .lede { font-size: 18px; line-height: 28px; max-width: 68ch; text-wrap: pretty; }
 
-      .topbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 24px; background: var(--card); border-bottom: 1px solid var(--line); font-size: 13px; }
-      .brand { font-weight: 700; letter-spacing: -.01em; text-decoration: none; color: var(--ink); }
-      .brand span { color: var(--agent); }
-      .agent-status { display: flex; gap: 10px; align-items: center; }
-      .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
-      .dot.ready { background: var(--good); }
+      .topbar { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+      .brand { font: 600 20px/28px var(--font-display); letter-spacing: -0.02em; color: var(--ink); text-decoration: none; }
+      .agent-status { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 14px; line-height: 20px; }
 
-      .hero { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; margin: 8px 0 18px; }
-      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
-      .split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
-      .sticky { position: sticky; top: 16px; }
-      @media (max-width: 900px) { .grid, .split { grid-template-columns: 1fr; } .sticky { position: static; } }
-      .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+      .hero { display: grid; gap: 8px; margin-bottom: 32px; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px; }
+      .split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 24px; align-items: start; }
+      .sticky { position: sticky; top: 24px; }
+      @media (max-width: 900px) {
+        main { padding: 24px 16px 64px; }
+        h1 { font-size: 32px; line-height: 36px; }
+        .grid, .split { grid-template-columns: 1fr; }
+        .sticky { position: static; }
+      }
+      .card { min-width: 0; padding: 24px; background: var(--surface-alt); border-radius: var(--radius-md); }
+      .card-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+      .card-head h2 { margin: 0; }
+      .card-head form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
-      table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-      th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-      th { font-size: 12px; color: var(--muted); font-weight: 600; }
-      tr:last-child td { border-bottom: 0; }
-      td.action { text-align: right; }
+      table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+      th, td { text-align: left; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+      th { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--ink-muted); }
+      td.action { text-align: right; padding-right: 0; }
 
       form { margin: 0; }
-      .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
-      input, select, button, textarea { font: inherit; color: inherit; padding: 7px 11px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-      input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-      input[type=text] { flex: 1; min-width: 160px; }
-      input[type=number] { width: 84px; }
-      textarea { width: 100%; min-height: 60px; resize: vertical; }
-      button { cursor: pointer; font-weight: 500; }
-      button:hover { border-color: var(--accent); }
-      button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-      button.agent { background: var(--agent); border-color: var(--agent); color: #fff; }
-      button.agent::before { content: "✦ "; }
-      button.warn { border-color: var(--warn); color: var(--warn); }
-      button.link { border: 0; padding: 0; background: none; color: var(--accent); font-weight: 400; text-decoration: underline; }
-      button:disabled { opacity: .5; cursor: progress; }
-      form.busy::after { content: "working…"; font-size: 12px; color: var(--muted); margin-left: 8px; }
+      .fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 16px; }
+      .field { display: grid; gap: 4px; font-size: 13px; line-height: 18px; font-weight: 500; }
+      .field.grow { flex: 1; min-width: 180px; }
+      input, select, textarea { width: 100%; height: 40px; padding: 0 12px; font: 400 16px/24px var(--font-text); color: var(--ink); background: var(--surface-raised); border: 1.5px solid var(--line-strong); border-radius: var(--radius-md); transition: border-color 150ms ease; }
+      textarea { height: auto; min-height: 72px; padding: 8px 12px; resize: vertical; }
+      input[type=number] { width: 92px; }
+      input::placeholder { color: var(--ink-muted); }
+      input:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--ink); }
 
-      .tag { display: inline-block; font-size: 12px; line-height: 1.6; padding: 0 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); white-space: nowrap; }
-      .tag.next { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-      .tag.llm-made { background: var(--agent-soft); border-color: var(--agent); color: var(--agent); }
-      .tag.llm-made::before { content: "✦ "; }
-      .tag.fallback { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
-      .note { margin: 6px 0 0; font-size: 13px; color: var(--warn); }
+      button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; font: 600 14px/1 var(--font-text); white-space: nowrap; color: var(--ink); background: transparent; border: 1.5px solid var(--line-strong); border-radius: var(--radius-full); cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease, transform 120ms var(--ease-out); }
+      button.primary { background: var(--leap); color: var(--on-leap); border-color: transparent; }
+      button.secondary { background: var(--ink); color: var(--on-ink); border-color: transparent; }
+      button.link { height: auto; padding: 0; font-weight: 400; color: var(--ink-muted); border: 0; border-radius: var(--radius-sm); text-decoration: underline; }
+      button:disabled { opacity: 0.45; cursor: progress; }
+      @media (hover: hover) and (pointer: fine) {
+        input:hover, select:hover, textarea:hover { border-color: var(--ink-muted); }
+        button:hover { background: var(--surface-raised); border-color: var(--ink); }
+        button.primary:hover { background: var(--leap-strong); border-color: transparent; }
+        button.secondary:hover { background: var(--ink); opacity: 0.88; }
+        button.link:hover { background: none; color: var(--ink); }
+      }
+
+      .ring { flex: none; width: 8px; height: 8px; border: 2px solid currentColor; border-radius: var(--radius-full); }
+      button:not(.primary) .ring { color: var(--sky); }
+      .agent-down button:not(.primary) .ring { color: var(--warning); }
+
+      .badge { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; border-radius: var(--radius-full); background: var(--line); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+      .badge.leap { background: var(--leap-soft); color: var(--leap-text); }
+      .badge.sky { background: var(--sky-soft); color: var(--sky); }
+      .badge.success { background: var(--success-soft); color: var(--success); }
+      .badge.warning { background: var(--warning-soft); color: var(--warning); }
+      .note { margin: 8px 0 0; font-size: 13px; line-height: 18px; color: var(--warning); }
+
+      .switch { gap: 10px; height: 28px; padding: 0; font-weight: 500; border: 0; border-radius: var(--radius-full); }
+      .switch i { position: relative; width: 36px; height: 20px; border-radius: var(--radius-full); background: var(--line-strong); transition: background-color 150ms ease; }
+      .switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: var(--radius-full); background: var(--surface); transition: transform 160ms var(--ease-out); }
+      .switch[aria-checked=true] i { background: var(--warning); }
+      .switch[aria-checked=true] i::after { transform: translateX(16px); }
+      .switch:disabled { opacity: 1; }
+      @media (hover: hover) and (pointer: fine) { .switch:hover { background: none; } }
 
       .level { display: inline-flex; gap: 8px; align-items: center; text-transform: capitalize; white-space: nowrap; }
       .meter { display: inline-flex; gap: 3px; }
-      .meter i { width: 7px; height: 14px; border-radius: 2px; background: var(--line); }
-      .meter i.on { background: var(--accent); }
-      .arrow { color: var(--muted); padding: 0 4px; }
+      .meter i { width: 6px; height: 14px; border-radius: 2px; background: var(--line); }
+      .meter i.on { background: var(--ink); }
+      .meter i.need { background: none; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
 
-      .bar { height: 10px; background: var(--bg); border-radius: 999px; overflow: hidden; margin: 6px 0 14px; }
-      .bar div { height: 100%; background: var(--good); border-radius: 999px; transition: width .3s; }
-      .big { font-size: 34px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
-      .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 4px; }
-      .stats div { display: flex; flex-direction: column; }
-      .stats strong { font-size: 17px; }
-      .stats span { font-size: 12px; color: var(--muted); }
-      .panel { margin-top: 14px; padding: 12px; border-radius: 10px; background: var(--bg); }
-      .panel.passed { background: var(--good-soft); }
-      .panel.failed { background: var(--bad-soft); }
-      .diff { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; }
-      .added { color: var(--good); } .dropped { color: var(--bad); } .retargeted { color: var(--warn); }
+      .big { font: 600 40px/44px var(--font-display); letter-spacing: -0.025em; font-variant-numeric: tabular-nums; }
+      .progress { position: relative; height: 16px; margin: 16px 8px 20px; }
+      .progress-track { position: absolute; inset: 6px 0; overflow: hidden; border-radius: var(--radius-full); background: var(--line); }
+      .progress-fill { height: 100%; border-radius: var(--radius-full); background: var(--ink); }
+      .progress-runner { position: absolute; inset: 0; pointer-events: none; }
+      .progress-runner i { position: absolute; top: 1px; left: -7px; width: 14px; height: 14px; border-radius: var(--radius-full); background: var(--leap); box-shadow: 0 0 0 3px var(--surface-alt); }
+      .progress.complete .progress-runner i { transform: translateY(-7px); }
+      .progress.thin { height: 4px; margin: 4px 0 0; }
+      .progress.thin .progress-track { inset: 0; }
+      .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      .stats div { display: grid; }
+      .stats strong { font-size: 16px; line-height: 24px; }
+      .panel { margin-top: 20px; padding: 16px; border-radius: var(--radius-md); background: var(--surface-raised); }
+      .panel p { margin: 6px 0 10px; font-size: 14px; line-height: 20px; }
+      .panel.passed { background: var(--success-soft); }
+      .panel.failed { background: var(--danger-soft); }
+      .panel.passed strong { color: var(--success); }
+      .panel.failed strong { color: var(--danger); }
+      .diff { display: grid; gap: 2px; margin: 6px 0 10px; font-size: 14px; line-height: 20px; }
 
-      .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
-      .step { position: relative; counter-increment: step; padding: 14px 14px 14px 52px; border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; background: #fff; }
-      .step::before { content: counter(step); position: absolute; left: 14px; top: 14px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--bg); border: 1px solid var(--line); font-size: 13px; font-weight: 600; }
-      .step.next { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-      .step.next::before { background: var(--accent); border-color: var(--accent); color: #fff; }
-      .step.done { background: transparent; color: var(--muted); padding-top: 10px; padding-bottom: 10px; }
-      .step.done::before { content: "✓"; background: var(--good-soft); border-color: var(--good); color: var(--good); top: 9px; }
-      .step-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
-      .step-head strong { font-size: 16px; }
-      .time { margin-left: auto; font-variant-numeric: tabular-nums; }
-      .activities { margin: 8px 0 4px; padding-left: 18px; }
-      .activities li { margin: 2px 0; }
-      .quiz { margin-top: 12px; padding: 14px; background: var(--agent-soft); border-radius: 10px; }
-      .quiz label { display: block; margin: 10px 0 4px; font-weight: 600; }
-      .users { list-style: none; margin: 0 0 12px; padding: 0; }
-      .users li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+      .steps { margin: 0; padding: 0; list-style: none; }
+      .step + .step { border-top: 1px solid var(--line); }
+      .step-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 14px 12px; }
+      summary.step-row { list-style: none; cursor: pointer; border-radius: var(--radius-md); }
+      summary.step-row::-webkit-details-marker { display: none; }
+      .step-no { width: 20px; font-size: 13px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+      .step-row strong { font-size: 16px; }
+      .step-time { margin-left: auto; font-variant-numeric: tabular-nums; }
+      .caret { width: 8px; height: 8px; margin: 0 4px 2px 8px; border: solid var(--ink-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform 200ms var(--ease-out); }
+      details[open] > summary .caret { transform: translateY(3px) rotate(-135deg); }
+      .step details[open] { margin: 6px 0; background: var(--surface-raised); border-radius: var(--radius-md); }
+      .step.is-done strong { font-weight: 500; }
+      .step-body { padding: 0 16px 20px 44px; }
+      .activities { margin: 0 0 12px; padding-left: 18px; }
+      .activities li { margin: 4px 0; }
+      .actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 16px; }
+      .actions form { display: flex; gap: 8px; align-items: center; }
+      .quiz { margin-top: 20px; padding: 16px; border-radius: var(--radius-md); background: var(--surface-alt); }
+      .quiz label { display: block; margin: 14px 0 6px; font-size: 14px; line-height: 20px; font-weight: 500; }
+      @media (max-width: 640px) { .step-body { padding-left: 16px; } }
+
+      .users { list-style: none; margin: 0 0 8px; padding: 0; }
+      .users li + li { border-top: 1px solid var(--line); }
+      .users a { display: flex; justify-content: space-between; padding: 14px 0; font-weight: 600; color: var(--ink); text-decoration: none; transition: color 150ms ease; }
+      .users a span { transition: transform 200ms var(--ease-out); }
+      @media (hover: hover) and (pointer: fine) { .users a:hover { color: var(--leap-text); } }
+
+      .busy-line { position: fixed; inset: 0 0 auto; z-index: 10; height: 3px; overflow: hidden; opacity: 0; pointer-events: none; }
+      .busy-line::before { content: ""; position: absolute; inset: 0; background: var(--ink); }
+      .busy .busy-line { opacity: 1; transition: opacity 150ms ease 250ms; }
+
+      @media (prefers-reduced-motion: no-preference) {
+        @view-transition { navigation: auto; }
+        ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; }
+        ::view-transition-group(*) { animation-duration: 280ms; animation-timing-function: var(--ease-in-out); }
+        ::view-transition-old(*), ::view-transition-new(*) { height: 100%; object-fit: none; object-position: top left; overflow: clip; }
+        .hero { view-transition-name: hero; }
+        #profile { view-transition-name: profile; }
+        #gap { view-transition-name: gap; }
+        #path { view-transition-name: path; }
+        button:active:not(:disabled, .link, .switch) { transform: scale(0.97); }
+        details::details-content { block-size: 0; overflow: clip; transition: block-size 240ms var(--ease-out), content-visibility 240ms allow-discrete; }
+        details[open]::details-content { block-size: auto; }
+        .busy-line::before { width: 35%; border-radius: var(--radius-full); transform: translateX(-100%); }
+        .busy .busy-line::before { animation: busy 1.1s linear 250ms infinite; }
+        @media (hover: hover) and (pointer: fine) { .users a:hover span { transform: translateX(4px); } }
+      }
+      @keyframes busy { to { transform: translateX(290%); } }
     </style>
   </head>
-  <body>
+  <body class="{% if !llm.ready %}agent-down{% endif %}">
+    <div class="busy-line" aria-hidden="true"></div>
     <header class="topbar">
-      <a class="brand" href="/">skill<span>path</span></a>
+      <a class="brand" href="/">skillpath</a>
       <div class="agent-status">
-        <span class="dot{% if llm.ready %} ready{% endif %}"></span>
-        <span>Agent: <strong>{{ llm.label }}</strong> · {{ llm.status }}</span>
+        <span class="badge {% if llm.ready %}sky{% else %}warning{% endif %}"><span class="ring"></span>Agent: {{ llm.label }}</span>
+        <span class="caption">{{ llm.status }}</span>
         {% if llm.configured %}
         <form method="post" action="/llm/outage">
           <input type="hidden" name="back" value="{{ llm.back }}">
-          <button class="{% if !llm.outage %}warn{% endif %}">{% if llm.outage %}End outage{% else %}Simulate LLM outage{% endif %}</button>
+          <button class="switch" role="switch" aria-checked="{{ llm.outage }}"><i></i>Simulate LLM outage</button>
         </form>
         {% endif %}
       </div>
@@ -121,31 +220,116 @@
       {% block content %}{% endblock %}
     </main>
     <script>
-      // Full-page form posts: keep the scroll position and show that a slow agent call is running.
-      addEventListener("submit", (event) => {
-        sessionStorage.setItem("scroll", String(scrollY));
-        event.target.classList.add("busy");
-        setTimeout(() => event.target.querySelectorAll("button").forEach((b) => (b.disabled = true)));
-      });
-      addEventListener("DOMContentLoaded", () => {
-        const saved = sessionStorage.getItem("scroll");
-        if (saved !== null) {
-          scrollTo(0, Number(saved));
-          sessionStorage.removeItem("scroll");
+      (() => {
+        const store = sessionStorage;
+        const page = location.pathname;
+        const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const easeOut = "cubic-bezier(0.23, 1, 0.32, 1)";
+        const easeInOut = "cubic-bezier(0.77, 0, 0.175, 1)";
+
+        const openKey = `open:${page}`;
+        const opened = new Set(JSON.parse(store.getItem(openKey) ?? "[]"));
+        for (const details of document.querySelectorAll("details[data-step]")) {
+          if (opened.has(details.dataset.step)) details.open = true;
+          details.addEventListener("toggle", () => {
+            if (details.open) opened.add(details.dataset.step);
+            else opened.delete(details.dataset.step);
+            store.setItem(openKey, JSON.stringify([...opened]));
+          });
         }
+
+        const scroll = store.getItem("scroll");
+        if (scroll !== null) {
+          scrollTo(0, Number(scroll));
+          store.removeItem("scroll");
+        }
+
+        for (const bar of document.querySelectorAll("[data-progress]")) {
+          const key = `bar:${page}:${bar.dataset.key}`;
+          const now = Number(bar.dataset.progress);
+          const before = store.getItem(key);
+          store.setItem(key, String(now));
+          if (calm || before === null || Number(before) === now) continue;
+          const was = Number(before);
+          const glide = { duration: 500, easing: easeInOut };
+          const slide = (el, from, to) =>
+            el?.animate([{ transform: `translateX(${from}%)` }, { transform: `translateX(${to}%)` }], glide);
+          slide(bar.querySelector(".progress-fill"), was - 100, now - 100);
+          slide(bar.querySelector(".progress-runner"), was, now);
+          if (bar.matches(".complete")) {
+            bar.querySelector(".progress-runner i").animate(
+              [{ transform: "none" }, { transform: "translateY(-7px)" }],
+              { duration: 400, delay: 450, fill: "backwards", easing: easeOut },
+            );
+          }
+        }
+
+        for (const el of document.querySelectorAll("[data-count]")) {
+          const key = `count:${page}`;
+          const now = Number(el.dataset.count);
+          const before = store.getItem(key);
+          store.setItem(key, String(now));
+          if (calm || before === null || Number(before) === now) continue;
+          const from = now > Number(before) ? "40%" : "-40%";
+          el.animate(
+            [{ transform: `translateY(${from})`, opacity: 0 }, { transform: "none", opacity: 1 }],
+            { duration: 280, easing: easeOut },
+          );
+        }
+
+        const flipKey = `flip:${page}`;
+        const named = () => [...document.querySelectorAll('[style*="view-transition-name"]')];
+        const top = (el) => Math.round(el.getBoundingClientRect().top + scrollY);
+        const settle = () => {
+          const before = JSON.parse(store.getItem(flipKey) ?? "null");
+          store.removeItem(flipKey);
+          if (calm || !before || window.reveal === "native") return;
+          for (const el of named()) {
+            const was = before[el.style.viewTransitionName];
+            if (was === undefined) {
+              el.animate(
+                [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }],
+                { duration: 220, easing: easeOut },
+              );
+            } else if (Math.abs(was - top(el)) > 1) {
+              el.animate(
+                [{ transform: `translateY(${was - top(el)}px)` }, { transform: "none" }],
+                { duration: 280, easing: easeInOut },
+              );
+            }
+          }
+        };
+        if (window.reveal || !("onpagereveal" in window)) settle();
+        else addEventListener("pagereveal", settle, { once: true });
+
+        const pad = (n) => String(n).padStart(2, "0");
         const tick = () => {
           for (const el of document.querySelectorAll("[data-timer-started]")) {
-            const seconds = Math.max(0, Math.floor(Date.now() / 1000) - Number(el.dataset.timerStarted));
-            const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
-            el.textContent = `${mm}:${String(seconds % 60).padStart(2, "0")}`;
+            const s = Math.max(0, Math.floor(Date.now() / 1000) - Number(el.dataset.timerStarted));
+            const h = Math.floor(s / 3600);
+            el.textContent = `${h ? `${h}:` : ""}${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
           }
         };
         tick();
         setInterval(tick, 1000);
-      });
-      addEventListener("pageshow", (event) => {
-        if (event.persisted) location.reload();
-      });
+
+        addEventListener("submit", (event) => {
+          const button = event.submitter;
+          store.setItem("scroll", String(scrollY));
+          const places = named().map((el) => [el.style.viewTransitionName, top(el)]);
+          store.setItem(flipKey, JSON.stringify(Object.fromEntries(places)));
+          if (button?.matches(".switch")) {
+            button.setAttribute("aria-checked", String(button.getAttribute("aria-checked") !== "true"));
+          }
+          if (button?.dataset.busy) button.lastChild.textContent = button.dataset.busy;
+          document.body.classList.add("busy");
+          setTimeout(() => event.target.querySelectorAll("button").forEach((b) => (b.disabled = true)));
+        });
+        addEventListener("pageshow", (event) => {
+          if (event.persisted) location.reload();
+        });
+      })();
     </script>
+    <span id="page-end" hidden></span>
   </body>
 </html>

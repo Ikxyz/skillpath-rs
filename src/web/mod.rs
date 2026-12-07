@@ -4,7 +4,7 @@ mod pages;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 
@@ -93,8 +93,24 @@ impl IntoResponse for AppError {
     }
 }
 
+const DM_SANS: &[u8] = include_bytes!("../../assets/fonts/dm-sans-latin.woff2");
+const SPACE_GROTESK: &[u8] = include_bytes!("../../assets/fonts/space-grotesk-latin.woff2");
+
+fn font(bytes: &'static [u8]) -> impl IntoResponse {
+    let headers = [
+        (header::CONTENT_TYPE, "font/woff2"),
+        (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+    ];
+    (headers, bytes)
+}
+
 pub fn router(state: AppState) -> Router {
     Router::new()
+        .route("/assets/dm-sans.woff2", get(|| async { font(DM_SANS) }))
+        .route(
+            "/assets/space-grotesk.woff2",
+            get(|| async { font(SPACE_GROTESK) }),
+        )
         .route("/", get(pages::index))
         .route("/users", post(pages::create_user))
         .route("/llm/outage", post(pages::toggle_outage))
