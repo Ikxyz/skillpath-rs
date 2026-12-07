@@ -49,6 +49,22 @@ fn format_minutes(minutes: u32) -> String {
     }
 }
 
+fn level_dots(level: Option<Level>) -> [bool; 4] {
+    let rank = level.map_or(0, Level::rank);
+    [1, 2, 3, 4].map(|dot| dot <= rank)
+}
+
+fn describe_pace(pace: f64) -> String {
+    // Within 5% of the estimate reads as on track rather than "1.0x slower".
+    if (pace - 1.0).abs() < 0.05 {
+        "on estimate".to_owned()
+    } else if pace < 1.0 {
+        format!("{:.1}× faster", 1.0 / pace)
+    } else {
+        format!("{pace:.1}× slower")
+    }
+}
+
 fn dashboard_url(id: UserId) -> String {
     format!("/u/{id}")
 }
@@ -112,6 +128,7 @@ struct ProfileRow {
     id: u32,
     name: String,
     level: Level,
+    dots: [bool; 4],
     months: u16,
 }
 
@@ -126,7 +143,9 @@ struct GapRow {
     id: u32,
     name: String,
     current: String,
+    current_dots: [bool; 4],
     target: Level,
+    target_dots: [bool; 4],
     reason: String,
 }
 
@@ -143,6 +162,7 @@ struct StepRow {
     status: &'static str,
     done: bool,
     timer_running: bool,
+    timer_started: Option<u64>,
     is_next: bool,
     estimate: String,
     spent: String,
@@ -243,6 +263,7 @@ impl DashboardPage {
                 id: skill.get(),
                 name: name_of(graph, skill),
                 level: proficiency.level,
+                dots: level_dots(Some(proficiency.level)),
                 months: proficiency.months_experience,
             })
             .collect();
@@ -269,7 +290,9 @@ impl DashboardPage {
                 id: item.skill.get(),
                 name: name_of(graph, item.skill),
                 current: level_or_none(item.current),
+                current_dots: level_dots(item.current),
                 target: item.target,
+                target_dots: level_dots(Some(item.target)),
                 reason: match item.reason {
                     GapReason::Required => "required by goal".to_owned(),
                     GapReason::Added => "added by you".to_owned(),
@@ -287,6 +310,7 @@ impl DashboardPage {
                     let name = name_of(graph, step.skill);
                     let open = !step.is_done();
                     let plan = notes.plans.get(&step.skill).filter(|_| open);
+                    let timer_started = learner.timer_started_at(step.skill).filter(|_| open);
                     StepRow {
                         id: step.skill.get(),
                         from: level_or_none(step.from),
@@ -297,7 +321,8 @@ impl DashboardPage {
                             StepStatus::Done => "done",
                         },
                         done: step.is_done(),
-                        timer_running: open && learner.timer_started_at(step.skill).is_some(),
+                        timer_running: timer_started.is_some(),
+                        timer_started,
                         is_next: open && next == Some(step.skill),
                         estimate: format_minutes(step.estimate_minutes),
                         spent: format_minutes(step.spent_minutes),
@@ -327,7 +352,7 @@ impl DashboardPage {
                 .unwrap_or(0),
             spent: format_minutes(progress.spent_minutes),
             remaining: format_minutes(progress.projected_remaining_minutes),
-            pace: path.pace().map(|pace| format!("{pace:.1}× the estimate")),
+            pace: path.pace().map(describe_pace),
             next: next.map(|skill| name_of(graph, skill)),
         };
 
@@ -759,6 +784,22 @@ mod tests {
         ] {
             assert!(!is_local_path(hostile), "{hostile:?} must be rejected");
         }
+    }
+
+    #[test]
+    fn pace_reads_as_faster_slower_or_on_estimate() {
+        assert_eq!(describe_pace(0.5), "2.0× faster");
+        assert_eq!(describe_pace(1.5), "1.5× slower");
+        assert_eq!(describe_pace(1.02), "on estimate");
+    }
+
+    #[test]
+    fn level_dots_fill_up_to_the_level() {
+        assert_eq!(level_dots(None), [false; 4]);
+        assert_eq!(
+            level_dots(Some(Level::Intermediate)),
+            [true, true, false, false]
+        );
     }
 
     #[test]

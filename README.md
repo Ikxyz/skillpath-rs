@@ -2,7 +2,7 @@
 
 Learning-path service for the Proxify "Go beyond your stack" challenge.
 
-**Stack: Rust** (axum, askama, htmx, SQLite, Claude API).
+**Stack: Rust** (axum, askama, SQLite, Claude API).
 
 ## What it does
 

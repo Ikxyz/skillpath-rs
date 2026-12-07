@@ -3,12 +3,16 @@
 {% block title %}{{ name }} · skillpath{% endblock %}
 
 {% block content %}
-<p class="crumb"><a href="/">All users</a></p>
-<h1>{{ name }}</h1>
+<div class="hero">
+  <h1>{{ name }}</h1>
+  {% if let Some(goal) = goal %}
+  <span class="muted">→ {{ goal.title }}</span>
+  {% endif %}
+</div>
 
 <div class="grid">
   <section class="card" id="profile">
-    <h2>1 · Skill profile</h2>
+    <h2><b>1</b> Skill profile</h2>
     {% if skills.is_empty() %}
     <p class="muted">No skills yet. Add what you already know.</p>
     {% else %}
@@ -18,9 +22,14 @@
         {% for row in skills %}
         <tr>
           <td>{{ row.name }}</td>
-          <td>{{ row.level }}</td>
-          <td>{{ row.months }} mo</td>
           <td>
+            <span class="level">
+              <span class="meter">{% for on in row.dots %}<i class="{% if *on %}on{% endif %}"></i>{% endfor %}</span>
+              {{ row.level }}
+            </span>
+          </td>
+          <td>{{ row.months }} mo</td>
+          <td class="action">
             <form method="post" action="/u/{{ user_id }}/skills/{{ row.id }}/delete">
               <button class="link">remove</button>
             </form>
@@ -31,17 +40,17 @@
     </table>
     {% endif %}
     <form method="post" action="/u/{{ user_id }}/skills" class="row">
-      <select name="skill" required>
+      <select name="skill" required aria-label="Skill">
         {% for option in options %}
         <option value="{{ option.id }}">{{ option.name }}</option>
         {% endfor %}
       </select>
-      <select name="level">
+      <select name="level" aria-label="Level">
         {% for level in levels %}
         <option value="{{ level }}">{{ level }}</option>
         {% endfor %}
       </select>
-      <input type="number" name="months" value="12" min="0" max="600" title="months of experience" required>
+      <input type="number" name="months" value="12" min="0" max="600" aria-label="Months of experience" title="months of experience" required>
       <button>Save skill</button>
     </form>
 
@@ -51,41 +60,47 @@
     {% if goal.required.is_empty() %}
     <p class="muted">No skills recognised in this goal. Add them in the gap section.</p>
     {% else %}
-    <p class="muted">Needs: {{ goal.required|join(", ") }}</p>
+    <p class="muted small">Needs: {{ goal.required|join(", ") }}</p>
     {% endif %}
     {% if let Some(source) = goal.source %}
     <p><span class="tag {% if source.is_llm %}llm-made{% else %}fallback{% endif %}">mapped by {{ source.label }}</span></p>
     {% if let Some(note) = source.note %}<p class="note">{{ note }}</p>{% endif %}
     {% endif %}
     {% else %}
-    <p class="muted">No goal yet.</p>
+    <p class="muted">No goal yet. Describe a role, a project or a stack in your own words.</p>
     {% endif %}
     <form method="post" action="/u/{{ user_id }}/goal" class="row">
-      <select name="kind">
+      <select name="kind" aria-label="Goal kind">
         <option value="role">Role</option>
         <option value="project">Project</option>
         <option value="stack">New stack</option>
       </select>
-      <input type="text" name="title" placeholder="e.g. Backend engineer with Docker and PostgreSQL" required>
-      <button>Set goal</button>
+      <input type="text" name="title" placeholder="e.g. Backend engineer on a Rust payments team" aria-label="Goal" required>
+      <button class="agent">Set goal</button>
     </form>
   </section>
 
   <section class="card" id="gap">
-    <h2>2 · Gap analysis</h2>
+    <h2><b>2</b> Gap analysis</h2>
     {% if gap.is_empty() %}
     <p class="muted">Nothing missing{% if goal.is_none() %} yet: set a goal first{% endif %}.</p>
     {% else %}
     <table>
-      <thead><tr><th>Missing skill</th><th>Now</th><th>Target</th><th>Why</th><th></th></tr></thead>
+      <thead><tr><th>Missing skill</th><th>Now → target</th><th>Why</th><th></th></tr></thead>
       <tbody>
         {% for row in gap %}
         <tr>
           <td>{{ row.name }}</td>
-          <td>{{ row.current }}</td>
-          <td>{{ row.target }}</td>
-          <td class="muted">{{ row.reason }}</td>
           <td>
+            <span class="level" title="{{ row.current }} → {{ row.target }}">
+              <span class="meter">{% for on in row.current_dots %}<i class="{% if *on %}on{% endif %}"></i>{% endfor %}</span>
+              <span class="arrow">→</span>
+              <span class="meter">{% for on in row.target_dots %}<i class="{% if *on %}on{% endif %}"></i>{% endfor %}</span>
+              {{ row.target }}
+            </span>
+          </td>
+          <td class="muted small">{{ row.reason }}</td>
+          <td class="action">
             <form method="post" action="/u/{{ user_id }}/gap/{{ row.id }}/remove">
               <button class="link">remove</button>
             </form>
@@ -97,19 +112,19 @@
     {% endif %}
     {% if !removed.is_empty() %}
     <form method="post" action="/u/{{ user_id }}/gap/reset" class="row">
-      <span class="muted">Removed by you: {{ removed|join(", ") }}</span>
+      <span class="muted small">Removed by you: {{ removed|join(", ") }}</span>
       <button class="link">restore all</button>
     </form>
     {% endif %}
     <form method="post" action="/u/{{ user_id }}/gap" class="row">
-      <select name="skill">
+      <select name="skill" aria-label="Existing skill">
         <option value="">Pick a skill…</option>
         {% for option in options %}
         <option value="{{ option.id }}">{{ option.name }}</option>
         {% endfor %}
       </select>
-      <input type="text" name="new_name" placeholder="…or a new one, e.g. Rust">
-      <select name="level">
+      <input type="text" name="new_name" placeholder="…or a new one, e.g. Rust" aria-label="New skill name">
+      <select name="level" aria-label="Target level">
         {% for level in levels %}
         <option value="{{ level }}">{{ level }}</option>
         {% endfor %}
@@ -117,61 +132,17 @@
       <button>Add to gap</button>
     </form>
   </section>
+</div>
 
-  <section class="card wide" id="progress">
-    <h2>4 · Progress</h2>
-    <div class="bar"><div style="width: {{ progress.percent }}%"></div></div>
-    <div class="stats">
-      <div><strong>{{ progress.done }} / {{ progress.total }}</strong><span>steps done</span></div>
-      <div><strong>{{ progress.spent }}</strong><span>time spent</span></div>
-      <div><strong>{{ progress.remaining }}</strong><span>projected to finish</span></div>
-      <div>
-        <strong>{% if let Some(pace) = progress.pace %}{{ pace }}{% else %}–{% endif %}</strong>
-        <span>your pace</span>
-      </div>
-      <div>
-        <strong>{% if let Some(next) = progress.next %}{{ next }}{% else %}–{% endif %}</strong>
-        <span>next step</span>
-      </div>
-    </div>
-    {% if let Some(change) = change %}
-    <div class="change">
-      <strong>Last path change</strong>
-      {% if !change.added.is_empty() %}<span class="added">+ {{ change.added|join(", ") }}</span>{% endif %}
-      {% if !change.removed.is_empty() %}<span class="dropped">− {{ change.removed|join(", ") }}</span>{% endif %}
-      {% if !change.retargeted.is_empty() %}<span class="retargeted">↑ {{ change.retargeted|join(", ") }}</span>{% endif %}
-      <span class="muted">{{ change.kept }} open step(s) kept, finished steps untouched</span>
-      {% if let Some(explanation) = change.explanation %}
-      <p class="explanation">
-        {{ explanation.text }}
-        <span class="tag {% if explanation.source.is_llm %}llm-made{% else %}fallback{% endif %}">explained by {{ explanation.source.label }}</span>
-      </p>
-      {% if let Some(note) = explanation.source.note %}<p class="note explanation">{{ note }}</p>{% endif %}
-      {% else %}
-      <form method="post" action="/u/{{ user_id }}/change/explain">
-        <button>Explain this change</button>
-      </form>
-      {% endif %}
-    </div>
-    {% endif %}
-    {% if let Some(check) = last_check %}
-    <div class="check{% if check.passed %} passed{% endif %}">
-      <strong>{{ check.skill }}: {% if check.passed %}passed{% else %}not yet{% endif %}</strong>
-      {{ check.feedback }}
-      <span class="tag {% if check.source.is_llm %}llm-made{% else %}fallback{% endif %}">graded by {{ check.source.label }}</span>
-      {% if let Some(note) = check.source.note %}<p class="note">{{ note }}</p>{% endif %}
-    </div>
-    {% endif %}
-  </section>
-
-  <section class="card wide" id="path">
-    <h2>3 · Learning path</h2>
+<div class="split">
+  <section class="card" id="path">
+    <h2><b>3</b> Learning path</h2>
     {% if steps.is_empty() %}
     <p class="muted">The path appears once there is a gap.</p>
     {% endif %}
     {% if has_open_steps %}
     <form method="post" action="/u/{{ user_id }}/path/personalise" class="row">
-      <button class="primary">Personalise steps to my profile</button>
+      <button class="agent">Personalise steps to my profile</button>
       {% if let Some(source) = plans_source %}
       <span class="tag {% if source.is_llm %}llm-made{% else %}fallback{% endif %}">last run: {{ source.label }}</span>
       {% endif %}
@@ -185,21 +156,23 @@
       <li class="step{% if step.done %} done{% endif %}{% if step.is_next %} next{% endif %}">
         <div class="step-head">
           <strong>{{ step.name }}</strong>
-          <span class="muted">{{ step.from }} → {{ step.to }}</span>
-          <span class="tag">{{ step.status }}</span>
-          {% if step.is_next %}<span class="tag source">next</span>{% endif %}
-          <span class="muted time">{{ step.spent }} of {{ step.estimate }}</span>
+          <span class="level muted">{{ step.from }} <span class="arrow">→</span> {{ step.to }}</span>
+          {% if step.is_next %}<span class="tag next">next</span>{% else %}<span class="tag">{{ step.status }}</span>{% endif %}
+          <span class="muted time">
+            {% if let Some(started) = step.timer_started %}<span class="tag next">⏱ <span data-timer-started="{{ started }}">running</span></span>{% endif %}
+            {{ step.spent }} of {{ step.estimate }}
+          </span>
         </div>
         {% if !step.done %}
-        <p class="muted">
-          <span class="tag {% if step.personalised %}llm-made{% else %}fallback{% endif %}">{% if step.personalised %}personalised by Claude{% else %}template{% endif %}</span>
-          {% if let Some(rationale) = step.rationale %}{{ rationale }}{% endif %}
-        </p>
         <ul class="activities">
           {% for activity in step.activities %}
           <li>{{ activity }}</li>
           {% endfor %}
         </ul>
+        <p class="muted small">
+          <span class="tag {% if step.personalised %}llm-made{% else %}fallback{% endif %}">{% if step.personalised %}personalised by Claude{% else %}template{% endif %}</span>
+          {% if let Some(rationale) = step.rationale %}{{ rationale }}{% endif %}
+        </p>
         <div class="row">
           {% if step.timer_running %}
           <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/stop">
@@ -210,15 +183,15 @@
             <button>Start timer</button>
           </form>
           {% endif %}
-          <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/log" class="row">
-            <input type="number" name="minutes" value="30" min="1" max="6000" required>
+          <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/log" class="row" style="margin-top: 0">
+            <input type="number" name="minutes" value="30" min="1" max="6000" aria-label="Minutes" required>
             <button>Log minutes</button>
           </form>
           <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/quiz">
-            <button class="primary">Check my knowledge</button>
+            <button class="agent">Check my knowledge</button>
           </form>
           <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/done">
-            <button>Mark done without check</button>
+            <button class="link">mark done without check</button>
           </form>
         </div>
         {% if let Some(quiz) = step.quiz %}
@@ -229,13 +202,62 @@
           <label for="answer-{{ step.id }}-{{ loop.index }}">{{ question }}</label>
           <textarea id="answer-{{ step.id }}-{{ loop.index }}" name="answer_{{ loop.index }}"></textarea>
           {% endfor %}
-          <div class="row"><button class="primary">Submit answers</button></div>
+          <div class="row"><button class="agent">Submit answers</button></div>
         </form>
         {% endif %}
         {% endif %}
       </li>
       {% endfor %}
     </ol>
+  </section>
+
+  <section class="card sticky" id="progress">
+    <h2><b>4</b> Progress check</h2>
+    <div class="big">{{ progress.done }} / {{ progress.total }}</div>
+    <div class="muted small">steps done</div>
+    <div class="bar"><div style="width: {{ progress.percent }}%"></div></div>
+    <div class="stats">
+      <div><strong>{{ progress.spent }}</strong><span>time spent</span></div>
+      <div><strong>{{ progress.remaining }}</strong><span>projected to finish</span></div>
+      <div>
+        <strong>{% if let Some(pace) = progress.pace %}{{ pace }}{% else %}–{% endif %}</strong>
+        <span>your pace</span>
+      </div>
+      <div>
+        <strong>{% if let Some(next) = progress.next %}{{ next }}{% else %}–{% endif %}</strong>
+        <span>next step</span>
+      </div>
+    </div>
+
+    {% if let Some(check) = last_check %}
+    <div class="panel {% if check.passed %}passed{% else %}failed{% endif %}">
+      <strong>{{ check.skill }}: {% if check.passed %}passed{% else %}not yet{% endif %}</strong>
+      <p class="small">{{ check.feedback }}</p>
+      <span class="tag {% if check.source.is_llm %}llm-made{% else %}fallback{% endif %}">graded by {{ check.source.label }}</span>
+      {% if let Some(note) = check.source.note %}<p class="note">{{ note }}</p>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if let Some(change) = change %}
+    <div class="panel">
+      <strong>Last path change</strong>
+      <div class="diff small">
+        {% if !change.added.is_empty() %}<span class="added">+ {{ change.added|join(", ") }}</span>{% endif %}
+        {% if !change.removed.is_empty() %}<span class="dropped">− {{ change.removed|join(", ") }}</span>{% endif %}
+        {% if !change.retargeted.is_empty() %}<span class="retargeted">↑ {{ change.retargeted|join(", ") }}</span>{% endif %}
+        <span class="muted">{{ change.kept }} open step(s) kept, finished steps untouched</span>
+      </div>
+      {% if let Some(explanation) = change.explanation %}
+      <p class="small">{{ explanation.text }}</p>
+      <span class="tag {% if explanation.source.is_llm %}llm-made{% else %}fallback{% endif %}">explained by {{ explanation.source.label }}</span>
+      {% if let Some(note) = explanation.source.note %}<p class="note">{{ note }}</p>{% endif %}
+      {% else %}
+      <form method="post" action="/u/{{ user_id }}/change/explain">
+        <button class="agent">Explain this change</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
   </section>
 </div>
 {% endblock %}

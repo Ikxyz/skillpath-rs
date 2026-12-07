@@ -65,7 +65,7 @@ The first command should list the commits for that decision. The second should s
 - **Why:** a UI shows the path and its changes better than terminal output, and this keeps all logic in the scored stack in one binary. Trade-off: more to learn than a CLI. The agent recommended CLI first; I overruled it for the demo value.
 - **Agent's role:** laid out the options with trade-offs and checked current axum and askama docs (askama dropped its axum integration crate, so templates render to a string and are wrapped in `Html`).
 - **Commits:** see `git log --grep="Decision: D2"`
-- **Looking back:** to fill in at the end.
+- **Looking back:** htmx did not earn its place and was removed, see D8. Server-rendered pages held up.
 
 ### D3. Keep the domain pure and model it with newtypes and enums
 
@@ -125,6 +125,18 @@ The first command should list the commits for that decision. The second should s
 - **Why:** the user is never blocked and never misled about where an answer came from. Trade-off: the fallback knowledge check is self-certification, which proves less; it says so on screen.
 - **Agent's role:** the agent proposed the outage switch for the demo and wrote the features; I asked for all four features plus the time tracker.
 - **Commits:** see `git log --grep="Decision: D7"`
+- **Looking back:** to fill in at the end.
+
+### D8. Drop htmx, keep plain form posts with a small inline script
+
+- **When:** day 4
+- **Area:** UI
+- **Context:** D2 planned htmx for partial updates. In practice every action changes several sections at once (a finished step moves the profile, the gap, the path and the progress), and htmx was only loaded from a CDN to boost full-page posts.
+- **Options considered:** keep htmx from the CDN; vendor htmx into the repo; plain form posts with redirects plus a few lines of inline script.
+- **Choice:** plain forms, a 303 redirect after each post, and about 25 lines of inline script that restore the scroll position, show a busy state during slow agent calls and tick the running timer.
+- **Why:** no third-party script without an integrity hash, the page works offline for whoever runs it, and each response is the whole truth from the server. Trade-off: the whole page reloads on each action, which is fine at this size.
+- **Agent's role:** the agent's own security review flagged the CDN script; it proposed and wrote the replacement. I asked for the UI polish.
+- **Commits:** see `git log --grep="Decision: D8"`
 - **Looking back:** to fill in at the end.
 
 ## Anything else

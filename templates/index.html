@@ -1,15 +1,16 @@
 {% extends "base.html" %}
 
 {% block content %}
-<h1>skillpath</h1>
-<p class="muted">Learning paths from where you are to where you want to be.</p>
+<div class="hero">
+  <h1>Learning paths from where you are to where you want to be</h1>
+</div>
 
-<section class="card">
-  <h2>Users</h2>
+<section class="card" style="max-width: 560px">
+  <h2>Profiles</h2>
   {% if users.is_empty() %}
-  <p class="muted">No users yet.</p>
+  <p class="muted">No profiles yet. Create the first one.</p>
   {% else %}
-  <ul>
+  <ul class="users">
     {% for user in users %}
     <li><a href="/u/{{ user.id }}">{{ user.name }}</a></li>
     {% endfor %}
