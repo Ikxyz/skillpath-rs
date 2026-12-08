@@ -12,9 +12,40 @@
   {% endif %}
 </div>
 
-<div class="grid">
-  <section class="card" id="profile">
-    <h2>Skill profile</h2>
+<nav class="tabs" role="tablist" aria-label="Sections" data-default-tab="{% if goal.is_none() %}profile{% else %}path{% endif %}">
+  <button type="button" class="tab t-profile" role="tab" data-tab="profile" aria-controls="profile">
+    <span class="tab-label">Skill profile</span>
+    <span class="tab-figure" data-count="{{ skills.len() }}" data-key="skills">{{ skills.len() }}</span>
+    <span class="caption">skills you know</span>
+  </button>
+  <button type="button" class="tab t-gap" role="tab" data-tab="gap" aria-controls="gap">
+    <span class="tab-label">Gap analysis</span>
+    <span class="tab-figure" data-count="{{ gap.len() }}" data-key="gap">{{ gap.len() }}</span>
+    <span class="caption">skills to learn</span>
+  </button>
+  <button type="button" class="tab t-path" role="tab" data-tab="path" aria-controls="path">
+    <span class="tab-label">Learning path</span>
+    <span class="dots" aria-hidden="true">
+      {% for step in steps %}<i class="{% if step.done %}done{% else if step.is_next %}next{% endif %}"></i>{% endfor %}
+      {% if steps.is_empty() %}<span class="tab-figure">–</span>{% endif %}
+    </span>
+    <span class="caption">
+      {% if let Some(next) = progress.next %}Next: {{ next }}{% else if progress.complete %}Path complete{% else %}No steps yet{% endif %}
+    </span>
+  </button>
+  <button type="button" class="tab t-progress" role="tab" data-tab="progress" aria-controls="progress">
+    <span class="tab-label">Progress check</span>
+    <span class="tab-figure" data-count="{{ progress.done }}" data-key="done">{{ progress.done }} / {{ progress.total }}</span>
+    <span class="progress{% if progress.complete %} complete{% endif %}" data-progress="{{ progress.percent }}" data-key="path" role="progressbar" aria-label="Steps done" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress.percent }}">
+      <span class="progress-track"><span class="progress-fill" style="transform: translateX(-{{ progress.rest }}%)"></span></span>
+      <span class="progress-runner" style="transform: translateX({{ progress.percent }}%)"><i></i></span>
+    </span>
+  </button>
+</nav>
+
+<section class="grid" id="profile" role="tabpanel" aria-label="Skill profile">
+  <div class="card">
+    <h2>Skills you know</h2>
     {% if skills.is_empty() %}
     <p>No skills yet. Add what you already know.</p>
     {% else %}
@@ -23,14 +54,19 @@
       <tbody>
         {% for row in skills %}
         <tr style="view-transition-name: skill-{{ row.id }}">
-          <td>{{ row.name }}</td>
+          <td><strong>{{ row.name }}</strong></td>
           <td>
             <span class="level">
               <span class="meter">{% for on in row.dots %}<i class="{% if *on %}on{% endif %}"></i>{% endfor %}</span>
               {{ row.level }}
             </span>
           </td>
-          <td>{{ row.months }} mo</td>
+          <td>
+            <span class="with-bar">
+              <span class="progress thin sky"><span class="progress-track"><span class="progress-fill" style="transform: translateX(-{{ row.months_rest }}%)"></span></span></span>
+              {{ row.months }} mo
+            </span>
+          </td>
           <td class="action">
             <form method="post" action="/u/{{ user_id }}/skills/{{ row.id }}/delete">
               <button class="link">remove</button>
@@ -61,19 +97,22 @@
       </label>
       <button>Save skill</button>
     </form>
+  </div>
 
-    <h3>Goal</h3>
+  <div class="card">
+    <h2>Goal</h2>
     {% if let Some(goal) = goal %}
-    <p><span class="badge">{{ goal.kind }}</span> <strong>{{ goal.title }}</strong></p>
+    <p><span class="badge leap">{{ goal.kind }}</span> <strong>{{ goal.title }}</strong></p>
     {% if goal.required.is_empty() %}
     <p class="caption">No skills recognised in this goal. Add them in the gap analysis.</p>
     {% else %}
     <p class="caption">Needs: {{ goal.required|join(", ") }}</p>
     {% endif %}
     {% if let Some(source) = goal.source %}
-    <p><span class="badge {% if source.is_llm %}sky{% else %}warning{% endif %}">mapped by {{ source.label }}</span></p>
+    <p><span class="badge {% if source.is_llm %}agent{% else %}warning{% endif %}">mapped by {{ source.label }}</span></p>
     {% if let Some(note) = source.note %}<p class="note">{{ note }}</p>{% endif %}
     {% endif %}
+    <p><a href="#gap" data-go="gap">See what is missing</a></p>
     {% else %}
     <p>No goal yet. Describe a role, a project or a stack in your own words.</p>
     {% endif %}
@@ -90,75 +129,107 @@
       </label>
       <button class="{% if goal.is_none() %}primary{% endif %}"{% if llm.ready %} data-busy="Asking Claude…"{% endif %}><span class="ring"></span>Set goal</button>
     </form>
-  </section>
+  </div>
+</section>
 
-  <section class="card" id="gap">
-    <h2>Gap analysis</h2>
-    {% if gap.is_empty() %}
-    <p>Nothing missing{% if goal.is_none() %} yet: set a goal first{% endif %}.</p>
-    {% else %}
-    <table>
-      <thead><tr><th>Missing skill</th><th>Now → target</th><th>Why</th><th></th></tr></thead>
-      <tbody>
-        {% for row in gap %}
-        <tr style="view-transition-name: gap-{{ row.id }}">
-          <td>{{ row.name }}</td>
-          <td>
-            <span class="level" title="{{ row.current }} → {{ row.target }}">
-              <span class="meter">{% for segment in row.meter %}<i class="{{ segment }}"></i>{% endfor %}</span>
-              {{ row.target }}
-            </span>
-          </td>
-          <td class="caption">{{ row.reason }}</td>
-          <td class="action">
-            <form method="post" action="/u/{{ user_id }}/gap/{{ row.id }}/remove">
-              <button class="link">remove</button>
-            </form>
-          </td>
-        </tr>
+<section class="card" id="gap" role="tabpanel" aria-label="Gap analysis">
+  <h2>Skills between you and the goal</h2>
+  {% if gap.is_empty() %}
+  <p>Nothing missing{% if goal.is_none() %} yet: set a goal first{% endif %}.</p>
+  {% else %}
+  <table>
+    <thead><tr><th>Missing skill</th><th>Now → target</th><th>Why</th><th></th></tr></thead>
+    <tbody>
+      {% for row in gap %}
+      <tr style="view-transition-name: gap-{{ row.id }}">
+        <td><strong>{{ row.name }}</strong></td>
+        <td>
+          <span class="level" title="{{ row.current }} → {{ row.target }}">
+            <span class="meter">{% for segment in row.meter %}<i class="{{ segment }}"></i>{% endfor %}</span>
+            {{ row.current }} → {{ row.target }}
+          </span>
+        </td>
+        <td class="caption">{{ row.reason }}</td>
+        <td class="action">
+          <form method="post" action="/u/{{ user_id }}/gap/{{ row.id }}/remove">
+            <button class="link">remove</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="caption legend">
+    <span><span class="meter"><i class="on"></i></span> known now</span>
+    <span><span class="meter"><i class="need"></i></span> still to learn</span>
+    <a href="#path" data-go="path">Open the learning path</a>
+  </p>
+  {% endif %}
+  {% if !removed.is_empty() %}
+  <form method="post" action="/u/{{ user_id }}/gap/reset" class="fields">
+    <span class="caption">Removed by you: {{ removed|join(", ") }}</span>
+    <button class="link">restore all</button>
+  </form>
+  {% endif %}
+  <form method="post" action="/u/{{ user_id }}/gap" class="fields">
+    <label class="field grow">Skill from the graph
+      <select name="skill">
+        <option value="">Pick a skill…</option>
+        {% for option in options %}
+        <option value="{{ option.id }}">{{ option.name }}</option>
         {% endfor %}
-      </tbody>
-    </table>
-    <p class="caption"><span class="meter"><i class="on"></i></span> known now &nbsp; <span class="meter"><i class="need"></i></span> still to learn</p>
-    {% endif %}
-    {% if !removed.is_empty() %}
-    <form method="post" action="/u/{{ user_id }}/gap/reset" class="fields">
-      <span class="caption">Removed by you: {{ removed|join(", ") }}</span>
-      <button class="link">restore all</button>
-    </form>
-    {% endif %}
-    <form method="post" action="/u/{{ user_id }}/gap" class="fields">
-      <label class="field grow">Skill from the graph
-        <select name="skill">
-          <option value="">Pick a skill…</option>
-          {% for option in options %}
-          <option value="{{ option.id }}">{{ option.name }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <label class="field grow">Or a new skill
-        <input type="text" name="new_name" placeholder="Rust">
-      </label>
-      <label class="field">Target level
-        <select name="level">
-          {% for level in levels %}
-          <option value="{{ level }}">{{ level }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <button>Add to gap</button>
-    </form>
-  </section>
-</div>
+      </select>
+    </label>
+    <label class="field grow">Or a new skill
+      <input type="text" name="new_name" placeholder="Rust">
+    </label>
+    <label class="field">Target level
+      <select name="level">
+        {% for level in levels %}
+        <option value="{{ level }}">{{ level }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button>Add to gap</button>
+  </form>
+</section>
 
-<div class="split">
-  <section class="card" id="path">
+<section id="path" role="tabpanel" aria-label="Learning path">
+  {% if let Some(check) = last_check %}
+  <div class="notice {% if check.passed %}passed{% else %}failed{% endif %}">
+    <strong>{{ check.skill }}: {% if check.passed %}passed{% else %}not yet{% endif %}</strong>
+    <p>{{ check.feedback }}</p>
+    <span class="badge {% if check.source.is_llm %}agent{% else %}warning{% endif %}">graded by {{ check.source.label }}</span>
+    {% if let Some(note) = check.source.note %}<p class="note">{{ note }}</p>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if let Some(change) = change %}
+  <div class="notice">
+    <strong>Last path change</strong>
+    {% if !change.added.is_empty() %}<p>Added: {{ change.added|join(", ") }}</p>{% endif %}
+    {% if !change.removed.is_empty() %}<p>Removed: {{ change.removed|join(", ") }}</p>{% endif %}
+    {% if !change.retargeted.is_empty() %}<p>New target: {{ change.retargeted|join(", ") }}</p>{% endif %}
+    <p class="caption">{{ change.kept }} open step(s) kept, finished steps untouched</p>
+    {% if let Some(explanation) = change.explanation %}
+    <p>{{ explanation.text }}</p>
+    <span class="badge {% if explanation.source.is_llm %}agent{% else %}warning{% endif %}">explained by {{ explanation.source.label }}</span>
+    {% if let Some(note) = explanation.source.note %}<p class="note">{{ note }}</p>{% endif %}
+    {% else %}
+    <form method="post" action="/u/{{ user_id }}/change/explain">
+      <button{% if llm.ready %} data-busy="Asking Claude…"{% endif %}><span class="ring"></span>Explain this change</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="card">
     <div class="card-head">
-      <h2>Learning path</h2>
+      <h2>Steps, in order</h2>
       {% if has_open_steps %}
       <form method="post" action="/u/{{ user_id }}/path/personalise">
         {% if let Some(source) = plans_source %}
-        <span class="badge {% if source.is_llm %}sky{% else %}warning{% endif %}">last run: {{ source.label }}</span>
+        <span class="badge {% if source.is_llm %}agent{% else %}warning{% endif %}">last run: {{ source.label }}</span>
         {% endif %}
         <button{% if llm.ready %} data-busy="Asking Claude…"{% endif %}><span class="ring"></span>Personalise next steps to my profile</button>
       </form>
@@ -174,28 +245,38 @@
     {% endif %}
     <ol class="steps">
       {% for step in steps %}
-      <li class="step{% if step.done %} is-done{% endif %}" style="view-transition-name: step-{{ step.id }}">
+      <li class="step{% if step.done %} is-done{% else if step.is_next %} is-next{% endif %}" style="view-transition-name: step-{{ step.id }}">
         {% if step.done %}
         <div class="step-row">
-          <span class="step-no">{{ loop.index }}</span>
           <strong>{{ step.name }}</strong>
-          <span class="caption">{{ step.from }} → {{ step.to }}</span>
+          <span class="level caption">
+            <span class="meter">{% for segment in step.meter %}<i class="{{ segment }}"></i>{% endfor %}</span>
+            {{ step.from }} → {{ step.to }}
+          </span>
           <span class="badge success">Done</span>
-          <span class="step-time caption">{{ step.spent }} of {{ step.estimate }}</span>
+          <span class="step-time with-bar caption">
+            <span class="progress thin sky"><span class="progress-track"><span class="progress-fill" style="transform: translateX(-{{ step.time_rest }}%)"></span></span></span>
+            {{ step.spent }} of {{ step.estimate }}
+          </span>
         </div>
         {% else %}
         <details data-step="{{ step.id }}"{% if step.expanded %} open{% endif %}>
           <summary class="step-row">
-            <span class="step-no">{{ loop.index }}</span>
             <strong>{{ step.name }}</strong>
-            <span class="caption">{{ step.from }} → {{ step.to }}</span>
+            <span class="level caption">
+              <span class="meter">{% for segment in step.meter %}<i class="{{ segment }}"></i>{% endfor %}</span>
+              {{ step.from }} → {{ step.to }}
+            </span>
             {% if step.is_next %}<span class="badge leap">Next</span>{% endif %}
             {% if let Some(started) = step.timer_started %}
             <span class="badge sky"><span class="ring"></span>Timer <span data-timer-started="{{ started }}">running</span></span>
             {% else if step.status == "in progress" %}
-            <span class="badge">In progress</span>
+            <span class="badge sky">In progress</span>
             {% endif %}
-            <span class="step-time caption">{{ step.spent }} of {{ step.estimate }}</span>
+            <span class="step-time with-bar caption">
+              <span class="progress thin sky" data-progress="{{ step.time_percent }}" data-key="row-{{ step.id }}"><span class="progress-track"><span class="progress-fill" style="transform: translateX(-{{ step.time_rest }}%)"></span></span></span>
+              {{ step.spent }} of {{ step.estimate }}
+            </span>
             <span class="caret" aria-hidden="true"></span>
           </summary>
           <div class="step-body">
@@ -205,13 +286,9 @@
               {% endfor %}
             </ul>
             <p class="caption">
-              <span class="badge{% if step.personalised %} sky{% endif %}">{% if step.personalised %}personalised by Claude{% else %}template{% endif %}</span>
+              <span class="badge{% if step.personalised %} agent{% endif %}">{% if step.personalised %}personalised by Claude{% else %}template{% endif %}</span>
               {% if let Some(rationale) = step.rationale %}{{ rationale }}{% endif %}
             </p>
-            <div class="caption">Time logged: {{ step.spent }} of {{ step.estimate }}</div>
-            <div class="progress thin" data-progress="{{ step.time_percent }}" data-key="step-{{ step.id }}">
-              <div class="progress-track"><div class="progress-fill" style="transform: translateX(-{{ step.time_rest }}%)"></div></div>
-            </div>
             <div class="actions">
               {% if step.timer_running %}
               <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/stop">
@@ -235,7 +312,7 @@
             </div>
             {% if let Some(quiz) = step.quiz %}
             <form method="post" action="/u/{{ user_id }}/path/{{ step.id }}/assess" class="quiz">
-              <span class="badge {% if quiz.source.is_llm %}sky{% else %}warning{% endif %}">questions by {{ quiz.source.label }}</span>
+              <span class="badge {% if quiz.source.is_llm %}agent{% else %}warning{% endif %}">questions by {{ quiz.source.label }}</span>
               {% if let Some(note) = quiz.source.note %}<p class="note">{{ note }}</p>{% endif %}
               {% for question in quiz.questions %}
               <label for="answer-{{ step.id }}-{{ loop.index }}">{{ question }}</label>
@@ -250,58 +327,55 @@
       </li>
       {% endfor %}
     </ol>
-  </section>
+  </div>
+</section>
 
-  <section class="card sticky" id="progress" style="view-transition-name: progress">
-    <h2>Progress check</h2>
-    <div class="big" data-count="{{ progress.done }}">{{ progress.done }} / {{ progress.total }}</div>
-    <div class="caption">{% if progress.complete %}steps done: path complete{% else %}steps done{% endif %}</div>
-    <div class="progress{% if progress.complete %} complete{% endif %}" data-progress="{{ progress.percent }}" data-key="path" role="progressbar" aria-label="Steps done" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress.percent }}">
-      <div class="progress-track"><div class="progress-fill" style="transform: translateX(-{{ progress.rest }}%)"></div></div>
-      <div class="progress-runner" style="transform: translateX({{ progress.percent }}%)"><i></i></div>
-    </div>
-    <div class="stats">
-      <div><strong>{{ progress.spent }}</strong><span class="caption">time spent</span></div>
-      <div><strong>{{ progress.remaining }}</strong><span class="caption">projected to finish</span></div>
-      <div>
-        <strong>{% if let Some(pace) = progress.pace %}{{ pace }}{% else %}–{% endif %}</strong>
-        <span class="caption">your pace</span>
+<section class="grid" id="progress" role="tabpanel" aria-label="Progress check">
+  <div class="card">
+    <h2>{% if progress.complete %}Path complete{% else %}Where you stand{% endif %}</h2>
+    <div class="overview">
+      <svg class="ring-chart" viewBox="0 0 120 120" role="img" aria-label="{{ progress.percent }}% of steps done">
+        <circle class="ring-track" cx="60" cy="60" r="50"/>
+        {% if progress.percent > 0 %}
+        <circle class="ring-value" cx="60" cy="60" r="50" pathLength="100" stroke-dasharray="{{ progress.percent }} 100" data-ring="{{ progress.percent }}"/>
+        {% endif %}
+        <text x="60" y="60" text-anchor="middle" dominant-baseline="central">{{ progress.percent }}%</text>
+      </svg>
+      <div class="stats">
+        <div><strong>{{ progress.left }}</strong><span class="caption">steps left</span></div>
+        <div>
+          {% if let Some(pace) = progress.pace %}<span class="badge {{ progress.pace_tone }}">{{ pace }}</span>{% else %}<strong>–</strong>{% endif %}
+          <span class="caption">your pace</span>
+        </div>
+        <div><strong>{{ progress.spent }}</strong><span class="caption">time spent</span></div>
+        <div><strong>{{ progress.remaining }}</strong><span class="caption">projected to finish</span></div>
+        <div class="wide">
+          <strong>{% if let Some(next) = progress.next %}{{ next }}{% else %}–{% endif %}</strong>
+          <span class="caption">next step</span>
+        </div>
       </div>
-      <div>
-        <strong>{% if let Some(next) = progress.next %}{{ next }}{% else %}–{% endif %}</strong>
-        <span class="caption">next step</span>
-      </div>
     </div>
+  </div>
 
-    {% if let Some(check) = last_check %}
-    <div class="panel {% if check.passed %}passed{% else %}failed{% endif %}">
-      <strong>{{ check.skill }}: {% if check.passed %}passed{% else %}not yet{% endif %}</strong>
-      <p>{{ check.feedback }}</p>
-      <span class="badge {% if check.source.is_llm %}sky{% else %}warning{% endif %}">graded by {{ check.source.label }}</span>
-      {% if let Some(note) = check.source.note %}<p class="note">{{ note }}</p>{% endif %}
+  <div class="card">
+    <h2>Time by step</h2>
+    {% if steps.is_empty() %}
+    <p>Time shows up once there is a path.</p>
+    {% else %}
+    <p class="caption">Time spent of the projected total</p>
+    <div class="progress thin sky" data-progress="{{ progress.time_percent }}" data-key="time">
+      <div class="progress-track"><div class="progress-fill" style="transform: translateX(-{{ progress.time_rest }}%)"></div></div>
     </div>
+    <ul class="bars">
+      {% for step in steps %}
+      <li>
+        <span>{{ step.name }}</span>
+        <span class="progress thin sky"><span class="progress-track"><span class="progress-fill" style="transform: translateX(-{{ step.time_rest }}%)"></span></span></span>
+        <span class="caption">{{ step.spent }} of {{ step.estimate }}</span>
+      </li>
+      {% endfor %}
+    </ul>
     {% endif %}
-
-    {% if let Some(change) = change %}
-    <div class="panel">
-      <strong>Last path change</strong>
-      <div class="diff">
-        {% if !change.added.is_empty() %}<span>Added: {{ change.added|join(", ") }}</span>{% endif %}
-        {% if !change.removed.is_empty() %}<span>Removed: {{ change.removed|join(", ") }}</span>{% endif %}
-        {% if !change.retargeted.is_empty() %}<span>New target: {{ change.retargeted|join(", ") }}</span>{% endif %}
-        <span class="caption">{{ change.kept }} open step(s) kept, finished steps untouched</span>
-      </div>
-      {% if let Some(explanation) = change.explanation %}
-      <p>{{ explanation.text }}</p>
-      <span class="badge {% if explanation.source.is_llm %}sky{% else %}warning{% endif %}">explained by {{ explanation.source.label }}</span>
-      {% if let Some(note) = explanation.source.note %}<p class="note">{{ note }}</p>{% endif %}
-      {% else %}
-      <form method="post" action="/u/{{ user_id }}/change/explain">
-        <button{% if llm.ready %} data-busy="Asking Claude…"{% endif %}><span class="ring"></span>Explain this change</button>
-      </form>
-      {% endif %}
-    </div>
-    {% endif %}
-  </section>
-</div>
+  </div>
+</section>
 {% endblock %}

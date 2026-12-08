@@ -22,7 +22,7 @@ Every agent feature has a deterministic fallback, and each result is tagged with
 
 ## Interface
 
-Server-rendered pages with a small inline script, no client framework and no third-party requests (fonts are served by the app). Light and dark themes follow the system setting. State changes animate: page-to-page view transitions where the browser supports them, a scripted glide where it does not, and a progress bar that moves from its previous value. Motion is off under `prefers-reduced-motion`.
+Server-rendered pages with a small inline script, no client framework and no third-party requests (fonts are served by the app). The dashboard shows one section at a time under four summary tiles that act as tabs; without the script all sections are shown. Colour has a fixed meaning: blue is what you have, orange is missing or next, green is done, amber is a fallback. Light theme by default, with a dark-mode switch that is remembered. State changes animate: page-to-page view transitions where the browser supports them, a scripted glide where it does not, and a progress bar that moves from its previous value. Motion is off under `prefers-reduced-motion`.
 
 ## Run locally
 

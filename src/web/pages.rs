@@ -71,6 +71,16 @@ fn percent_of(part: u32, whole: u32) -> u32 {
         .min(100)
 }
 
+fn pace_tone(pace: f64) -> &'static str {
+    if (pace - 1.0).abs() < 0.05 {
+        ""
+    } else if pace < 1.0 {
+        "success"
+    } else {
+        "warning"
+    }
+}
+
 fn describe_pace(pace: f64) -> String {
     // Within 5% of the estimate reads as on track rather than "1.0x slower".
     if (pace - 1.0).abs() < 0.05 {
@@ -147,6 +157,7 @@ struct ProfileRow {
     level: Level,
     dots: [bool; 4],
     months: u16,
+    months_rest: u32,
 }
 
 struct GoalView {
@@ -175,6 +186,7 @@ struct StepRow {
     name: String,
     from: String,
     to: Level,
+    meter: [&'static str; 4],
     status: &'static str,
     done: bool,
     timer_running: bool,
@@ -196,7 +208,11 @@ struct ProgressView {
     total: usize,
     percent: usize,
     rest: usize,
+    left: usize,
     complete: bool,
+    time_percent: u32,
+    time_rest: u32,
+    pace_tone: &'static str,
     spent: String,
     remaining: String,
     pace: Option<String>,
@@ -278,14 +294,24 @@ impl DashboardPage {
             .collect();
         options.sort_by_key(|option| option.name.to_lowercase());
 
+        let most_months = profile
+            .skills()
+            .map(|(_, proficiency)| u32::from(proficiency.months_experience))
+            .max()
+            .unwrap_or(0);
         let skills = profile
             .skills()
-            .map(|(skill, proficiency)| ProfileRow {
-                id: skill.get(),
-                name: name_of(graph, skill),
-                level: proficiency.level,
-                dots: level_dots(Some(proficiency.level)),
-                months: proficiency.months_experience,
+            .map(|(skill, proficiency)| {
+                let months_percent =
+                    percent_of(u32::from(proficiency.months_experience), most_months);
+                ProfileRow {
+                    id: skill.get(),
+                    name: name_of(graph, skill),
+                    level: proficiency.level,
+                    dots: level_dots(Some(proficiency.level)),
+                    months: proficiency.months_experience,
+                    months_rest: 100 - months_percent,
+                }
             })
             .collect();
 
@@ -338,6 +364,7 @@ impl DashboardPage {
                         id: step.skill.get(),
                         from: level_or_none(step.from),
                         to: step.to,
+                        meter: gap_meter(step.from, step.to),
                         status: match step.status {
                             StepStatus::Pending => "pending",
                             StepStatus::InProgress => "in progress",
@@ -373,12 +400,20 @@ impl DashboardPage {
         let percent = (progress.done * 100)
             .checked_div(progress.total)
             .unwrap_or(0);
+        let time_percent = percent_of(
+            progress.spent_minutes,
+            progress.spent_minutes + progress.projected_remaining_minutes,
+        );
         let progress = ProgressView {
             done: progress.done,
             total: progress.total,
             percent,
             rest: 100 - percent,
+            left: progress.total - progress.done,
             complete: progress.total > 0 && progress.done == progress.total,
+            time_percent,
+            time_rest: 100 - time_percent,
+            pace_tone: path.pace().map_or("", pace_tone),
             spent: format_minutes(progress.spent_minutes),
             remaining: format_minutes(progress.projected_remaining_minutes),
             pace: path.pace().map(describe_pace),
@@ -826,6 +861,13 @@ mod tests {
         assert_eq!(describe_pace(0.5), "2.0× faster");
         assert_eq!(describe_pace(1.5), "1.5× slower");
         assert_eq!(describe_pace(1.02), "on estimate");
+    }
+
+    #[test]
+    fn pace_tone_is_good_when_faster_and_a_warning_when_slower() {
+        assert_eq!(pace_tone(0.5), "success");
+        assert_eq!(pace_tone(1.5), "warning");
+        assert_eq!(pace_tone(1.0), "");
     }
 
     #[test]

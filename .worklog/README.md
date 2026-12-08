@@ -163,6 +163,18 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** see `git log --grep="Decision: D10"`
 - **Looking back:** written on the last day, so only this: the hidden-tab test cost time, because view transitions are skipped when the page is not visible.
 
+### D11. One section at a time, colour with a fixed meaning, light by default
+
+- **When:** day 5
+- **Area:** UI
+- **Context:** after D10 the page was easier on the eye but still showed all four sections at once in black, white and grey. It was hard to see where to look or what had changed, and I prefer it light.
+- **Options considered:** keep one dense page and only add colour; split into separate pages per section; keep one page but show one section at a time under four always-visible summary tiles.
+- **Choice:** four tiles (skills known, skills missing, path as dots, steps done with the progress bar) that work as tabs and stay on screen, so every action still shows its effect on the other sections. Colour has one job each: blue for what I have (levels, experience, time put in), orange for what is missing or next, green for done, amber for fallback, black pill with a ring for anything the agent made. The path is a timeline, progress a ring plus time-per-step bars. Light is the default; a switch in the top bar keeps the dark theme and remembers the choice.
+- **Why:** tabs cut what is on screen to one task without losing the overview, and a fixed colour meaning lets me read a row without reading its text. Trade-off: tabs need the inline script; without it all four sections are shown stacked, so nothing is lost.
+- **Agent's role:** I said it was too monochrome and too dense and asked for a light default with a toggle. The agent proposed tiles-as-tabs and the colour roles, built them and checked light, dark and a phone-width screen in a browser.
+- **Commits:** see `git log --grep="Decision: D11"`
+- **Looking back:** written on the last day; the colour roles took one pass because the design system already had the tokens.
+
 ## Anything else
 
 Started on day 4 of 5, so scope is cut to fit. What I left out: accounts and login (users are picked from a list), a normalised schema, streaming of agent replies, and a stronger fallback for the knowledge check.
