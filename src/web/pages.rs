@@ -402,7 +402,9 @@ impl DashboardPage {
             .unwrap_or(0);
         let time_percent = percent_of(
             progress.spent_minutes,
-            progress.spent_minutes + progress.projected_remaining_minutes,
+            progress
+                .spent_minutes
+                .saturating_add(progress.projected_remaining_minutes),
         );
         let progress = ProgressView {
             done: progress.done,
@@ -740,6 +742,9 @@ pub(super) async fn stop_timer(
     .await
 }
 
+// Same limit as the form field; a hand-made request cannot log more in one go.
+const MAX_LOG_MINUTES: u32 = 6000;
+
 #[derive(Deserialize)]
 pub(super) struct LogTimeForm {
     minutes: u32,
@@ -751,7 +756,7 @@ pub(super) async fn log_time(
     Form(form): Form<LogTimeForm>,
 ) -> Result<Redirect, AppError> {
     update(&state, id, |learner, _| {
-        Ok(learner.log_time(skill, form.minutes)?)
+        Ok(learner.log_time(skill, form.minutes.min(MAX_LOG_MINUTES))?)
     })
     .await
 }

@@ -158,7 +158,10 @@ impl LearningPath {
         Progress {
             done: self.steps.iter().filter(|step| step.is_done()).count(),
             total: self.steps.len(),
-            spent_minutes: self.steps.iter().map(|step| step.spent_minutes).sum(),
+            spent_minutes: self
+                .steps
+                .iter()
+                .fold(0, |sum, step| sum.saturating_add(step.spent_minutes)),
             // Saturating float-to-int cast; projected is never negative.
             projected_remaining_minutes: projected.round() as u32,
         }
@@ -250,6 +253,15 @@ mod tests {
 
         assert_eq!(path.log_time(A, 30), Err(PathError::AlreadyDone(A)));
         assert_eq!(path.start(C), Err(PathError::UnknownStep(C)));
+    }
+
+    #[test]
+    fn huge_logged_times_saturate_instead_of_overflowing() {
+        let mut path = path();
+        path.log_time(A, u32::MAX).expect("A is open");
+        path.log_time(B, u32::MAX).expect("B is open");
+
+        assert_eq!(path.progress().spent_minutes, u32::MAX);
     }
 
     #[test]
